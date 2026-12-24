@@ -61,4 +61,7 @@ CONFIG_NEARBY ?= y
 # record reconstruction and LZ4 path, independently of all radio mode switches.
 ifeq ($(CONFIG_NEARBY),y)
 MCU_DEFS += -DUI_TASK_STACK_WORDS=896
+else ifeq ($(CONFIG_P25_TRUNK),y)
+# The P25 trunking build needs room for the measured UI callback chain.
+MCU_DEFS += -DUI_TASK_STACK_WORDS=672
 endif
