@@ -34,6 +34,18 @@ Keep a verified working image and back up the radio's codeplug and settings befo
 
 ## Install and smoke test
 
+The command-line selector verifies the chosen image and defaults to an offline check. A maintainer
+packages the six build outputs and logs with `alpha/package.py`.
+
+```sh
+python alpha/install.py p25 full
+python alpha/install.py repeater full
+python alpha/install.py both full
+```
+
+Supply `--codec-from PATH` to dry-run the stock-file codec merge and loader checks. Add `--flash`
+only for a deliberate firmware write after the backup and profile checks below.
+
 1. Confirm the board/profile and version. Save the current firmware, radio backup and codeplug locally.
 2. Choose one firmware flavor. Use the documented DM-32UV update/recovery procedure. Verify the image and
    reconnect after the update before adding data. Preserve the existing codeplug and calibration.
@@ -44,8 +56,7 @@ Keep a verified working image and back up the radio's codeplug and settings befo
 5. Reboot, confirm both the codeplug and expected behavior, and record the build hash and profile, selected
    modes, region and symptoms. Exercise recovery once on a bench unit before inviting external testers.
 
-Current status is a private staging build. The six images still need radio smoke tests, a tester-facing
-installer that selects and verifies the right image, and an approved repeater data package. The
+Current status is a private staging build. The six images still need radio smoke tests, a browser installer, and an approved repeater data package. The
 [site and database review](database.md) describes how to run the moderation workflow.
 
 The P25 history label **Unknown caller** means the call had no usable subscriber ID in the history entry.
