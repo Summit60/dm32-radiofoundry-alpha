@@ -1,0 +1,901 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The RadioFoundry Authors
+// The codeplug editor's decoder and encoder (static/js/codeplug/), checked against the radio's own codeplug code on
+// the host: tests/host/cpsSim stores a codeplug and lists what the radio reads (--detail), both ways. Fixtures from
+// site/tests/fixtures.py; run with site/tests/run.sh.
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
+import { spawnSync, spawn } from "node:child_process";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+
+import { CodeplugImage, CODEPLUG_SPAN } from "../static/js/codeplug/image.js";
+import { decode, encode, empty, remove, validate, newChannel, newContact, refNumber, listenBand } from "../static/js/codeplug/model.js";
+import { getTone, putTone, parseTone, parseFreq, mhz, getCoord, coordBytes, putName, getName, nameBytes } from "../static/js/codeplug/fields.js";
+import * as iddb from "../static/js/codeplug/iddb.js";
+import { blankChannel, decodeChannel, encodeChannel } from "../static/js/codeplug/records.js";
+import { targets } from "../static/js/flasher/restore.js";
+
+const DIR = process.env.RFOUNDRY_SITE_FIXTURES || "build/site-tests";
+const fx = JSON.parse(readFileSync(join(DIR, "codeplug.json"), "utf8"));
+const simImage = () => CodeplugImage.from(new Uint8Array(readFileSync(join(DIR, "codeplug_sim.bin"))).slice(0, CODEPLUG_SPAN));
+
+// What cpsSim --detail prints for a model, as the radio would read it (core/codeplug/codeplug.c)
+const POWER_LEVELS = 9;	// cpsSim's board
+function detail(m, ids = [], db = []) {
+	const out = [];
+	const g = m.general;
+	out.push(`general name "${g.radioName}" id ${g.dmrId} boot "${g.bootLine1}" "${g.bootLine2}"`);
+	const tone = (t) => (t ? (t.startsWith("D") ? t : t) : "-");
+	const used = new Set(m.channels.map((c) => c.number));
+	for (const c of [...m.channels].sort((a, b) => a.number - b.number)) {
+		const power = c.power === 0 ? 255 : Math.min(c.power - 1, POWER_LEVELS - 1);
+		const alias = (c.aliasTs1 & 2 ? 1 : 0) | (c.aliasTs2 & 2 ? 2 : 0) | (c.aliasTs1 & 1 ? 4 : 0) | (c.aliasTs2 & 1 ? 8 : 0);
+		const b = (x) => (x ? 1 : 0);
+		out.push(`channel ${c.number} "${c.name}" rx ${c.rxHz} tx ${c.txHz} mode ${b(c.mode === "dmr")} bw ${b(c.bw === 25)}` +
+			` power ${power} tot ${c.tot} rxtone ${tone(c.rxTone)} txtone ${tone(c.txTone)} cc ${c.colorCode} ts ${c.timeslot}` +
+			` contact ${refNumber(c.contact)} list ${refNumber(c.rxList)} id ${c.dmrId} dmo ${b(c.dmo)} rxonly ${b(c.rxOnly)}` +
+			` skip ${b(c.zoneSkip)} vox ${b(c.vox)} nobeep ${b(c.noBeep)} noeco ${b(c.noEco)} roam ${b(c.roam)}` +
+			` burst ${b(c.toneBurst)} alias ${alias}`);
+	}
+	m.zones.forEach((z, i) => {
+		const chs = z.channels.map(refNumber).filter((n) => used.has(n));
+		out.push(`zone ${i} "${z.name}":` + chs.map((n) => " " + n).join(""));
+	});
+	const types = { group: 0, private: 1, all: 2 };
+	for (const c of [...m.contacts].sort((a, b) => a.number - b.number)) {
+		out.push(`contact ${c.number} "${c.name}" id ${c.type === "all" ? 0xFFFFFF : c.id} type ${types[c.type]} ts ${c.timeslot}`);
+	}
+	for (const l of [...m.rxLists].sort((a, b) => a.number - b.number)) {
+		out.push(`list ${l.number} "${l.name}":` + l.contacts.map((c) => " " + refNumber(c)).join(""));
+	}
+	out.push(`iddb count ${db.length}`);
+	const byId = new Map(db.map((r) => [r.id, r.text]));
+	for (const id of ids) out.push(byId.has(id) ? `iddb ${id} "${byId.get(id)}"` : `iddb ${id} -`);
+	return out.join("\n") + "\n";
+}
+
+// cpsSim on a flash image a simulated radio left (simRadio's close)
+function simDetailFlash(flash, ids = []) {
+	return simDetail({ bytes: flash }, ids);
+}
+
+function simRadioFrom(flash) {
+	const d = mkdtempSync(join(tmpdir(), "rfoundry-img-"));
+	const f = join(d, "flash.bin");
+	writeFileSync(f, flash);
+	const s = simRadio(["--image", f]);
+	const close = s.close;
+	s.close = async () => {
+		const out = await close();
+		rmSync(d, { recursive: true, force: true });
+		return out;
+	};
+	return s;
+}
+
+function simDetail(image, ids = []) {
+	const d = mkdtempSync(join(tmpdir(), "rfoundry-cp-"));
+	try {
+		const f = join(d, "image.bin");
+		writeFileSync(f, image.bytes);
+		const args = ["--image", f, "--detail", ...ids.flatMap((id) => ["--iddb", String(id)])];
+		const r = spawnSync(fx.cpssim, args, { encoding: "utf8" });
+		assert.equal(r.status, 0, r.stderr);
+		return r.stdout;
+	} finally {
+		rmSync(d, { recursive: true, force: true });
+	}
+}
+
+test("tone, frequency and coordinate fields", () => {
+	const b = new Uint8Array(2);
+	for (const t of ["", "67.0", "88.5", "254.1", "D023N", "D023I", "D754N"]) {
+		putTone(b, 0, t);
+		assert.equal(getTone(b, 0), t);
+	}
+	putTone(b, 0, "88.5");
+	assert.deepEqual([...b], [0x85, 0x08]);	// BCD tenths, LE (open-firmware-cps.md 7.3.3)
+	putTone(b, 0, "D023I");
+	assert.deepEqual([...b], [0x23, 0xC0]);
+	assert.equal(parseTone("d23"), "D023N");
+	assert.equal(parseTone("100"), "100.0");
+	assert.equal(parseTone("D089N"), null);
+	assert.equal(parseTone("20"), null);
+	assert.equal(parseFreq("446.00625"), 446006250);
+	assert.equal(parseFreq("438500000"), 438500000);
+	assert.equal(parseFreq("x"), null);
+	assert.equal(mhz(446006250), "446.00625");
+	assert.equal(mhz(438500000), "438.500");
+	for (const x of [0, 33.7489, -84.3880, -0.0001]) {
+		const [h, mi, l] = coordBytes(x);
+		assert.ok(Math.abs(getCoord(h, mi, l) - x) < 0.00005);
+	}
+});
+
+test("the radio's stored codeplug decodes as the radio reads it", () => {
+	const m = decode(simImage());
+	assert.equal(m.channels.length, 40);
+	assert.equal(detail(m), fx.detail);
+});
+
+test("an unedited codeplug encodes to the same bytes", () => {
+	const img = simImage();
+	const out = encode(decode(img));
+	assert.deepEqual(out.bytes, img.bytes);
+	const blank = CodeplugImage.blank();
+	assert.deepEqual(encode(decode(blank)).bytes, blank.bytes);
+});
+
+// A codeplug using every field the radio reads, built in the editor's model
+function rich() {
+	const m = empty();
+	m.general = { ...m.general, radioName: "Q0RFDY", dmrId: 9991234, bootLine1: "Radio", bootLine2: "Foundry" };
+	const tg91 = newContact({ name: "Worldwide", id: 91, type: "group" });
+	const tg3100 = newContact({ name: "USA", id: 3100, type: "group", timeslot: 1 });
+	const priv = newContact({ name: "Q0TST", id: 9991234, type: "private", timeslot: 2 });
+	const all = newContact({ name: "All Call", type: "all" });
+	m.contacts.push(tg91, tg3100, priv, all);
+	const list = { number: null, name: "Local", contacts: [tg91, tg3100] };
+	m.rxLists.push(list);
+	const chs = [
+		newChannel({ name: "Simplex", rxHz: 146520000, txHz: 146520000, bw: 25, rxTone: "100.0", txTone: "D023I", power: 9 }),
+		newChannel({ name: "Repeater", rxHz: 442100000, txHz: 447100000, txTone: "88.5", tot: 180, vox: true, zoneSkip: true,
+			toneBurst: true }),
+		newChannel({ name: "DMR TG91", rxHz: 438500000, txHz: 438500000, mode: "dmr", colorCode: 7, timeslot: 2,
+			contact: tg91, rxList: list, dmrId: 9991277, dmo: true, noBeep: true, noEco: true, aliasTs1: 2, aliasTs2: 3 }),
+		newChannel({ name: "RX only", rxHz: 162550000, txHz: 162550000, rxOnly: true, power: 1 }),
+	];
+	m.channels.push(...chs);
+	const far = newChannel({ name: "Bank 3", rxHz: 430000000, txHz: 430000000, number: 300 });
+	m.channels.push(far);
+	m.zones.push({ name: "Home", channels: [chs[0], chs[2], far] }, { name: "Weather", channels: [chs[3]] });
+	return m;
+}
+
+test("an edited codeplug is read by the radio as written", () => {
+	const m = rich();
+	const img = encode(m);
+	assert.equal(simDetail(img), detail(m));
+	// and decodes back to the same model
+	assert.equal(detail(decode(img)), detail(m));
+	assert.equal(m.channels[4].number, 300);
+	assert.equal(m.contacts.map((c) => c.number).join(), "1,2,3,4");
+});
+
+test("a channel's tone burst byte filled with 0xFF is not set, and is never written as 0xFF", () => {
+	// open-firmware-cps.md 7.3.3: byte 0x2A bit 6, the firmware's guard for a writer that fills bytes it doesn't know
+	const m = empty();
+	m.channels.push(newChannel({ name: "Filled", rxHz: 145500000, txHz: 145500000 }));
+	const r = encodeChannel(m.channels[0], blankChannel());
+	r[0x2A] = 0xFF;
+	const c = decodeChannel(r);
+	assert.equal(c.toneBurst, false);
+	assert.equal(encodeChannel(c, r.slice())[0x2A], 0x8F);
+	c.toneBurst = true;
+	const on = encodeChannel(c, r.slice());
+	assert.equal(on[0x2A], 0xCF);
+	assert.equal(decodeChannel(on).toneBurst, true);
+	// a byte with other bits clear is as before
+	r[0x2A] = 0x40;
+	assert.equal(decodeChannel(r).toneBurst, true);
+});
+
+test("a channel's Accept invalid CRC is bits 5-4 of byte 0x2A = 2; 0xFF and 0xBF read as off", () => {
+	// open-firmware-cps.md 7.3.3: 0xBF is what earlier writers left with the tone burst off
+	const m = empty();
+	m.channels.push(newChannel({ name: "Site", rxHz: 461462500, txHz: 461462500, mode: "dmr" }));
+	const r = encodeChannel(m.channels[0], blankChannel());
+	for (const b of [0xFF, 0xBF, 0x30, 0x10, 0x00]) {
+		r[0x2A] = b;
+		assert.equal(decodeChannel(r).acceptBadCrc, false, b.toString(16));
+	}
+	r[0x2A] = 0xBF;
+	const c = decodeChannel(r);
+	c.acceptBadCrc = true;
+	const on = encodeChannel(c, r.slice());
+	assert.equal(on[0x2A], 0xAF);
+	assert.equal(decodeChannel(on).acceptBadCrc, true);
+	assert.equal(decodeChannel(on).toneBurst, false);
+	c.acceptBadCrc = false;
+	assert.equal(encodeChannel(c, on.slice())[0x2A], 0x8F);
+});
+
+test("an edit rewrites only what changed", () => {
+	const img = encode(rich());
+	const m = decode(img);
+	m.channels.find((c) => c.name === "Repeater").txTone = "123.0";
+	const out = encode(m).bytes;
+	const diff = [];
+	for (let i = 0; i < out.length; i++) if (out[i] !== img.bytes[i]) diff.push(i);
+	assert.ok(diff.length > 0 && diff.length <= 2, `changed bytes: ${diff.length}`);
+});
+
+test("deleting records clears every reference to them", () => {
+	const m = decode(encode(rich()));
+	const tg91 = m.contacts.find((c) => c.id === 91);
+	remove(m, "contacts", [tg91]);
+	const dmr = m.channels.find((c) => c.mode === "dmr");
+	assert.equal(dmr.contact, null);
+	assert.equal(m.rxLists[0].contacts.length, 1);
+	remove(m, "channels", [dmr]);
+	assert.deepEqual(m.zones[0].channels.map(refNumber), [1, 300]);
+	const img = encode(m);
+	assert.equal(simDetail(img), detail(m));
+});
+
+test("validation finds the problems the radio would refuse", () => {
+	const m = rich();
+	assert.equal(validate(m).filter((p) => p.level === "error").length, 0);
+	m.channels[0].rxHz = 0;
+	m.channels[1].txTone = "12";
+	m.contacts[0].id = 0;
+	m.zones[0].channels = Array(81).fill(m.channels[0]);
+	const codes = validate(m).filter((p) => p.level === "error").map((p) => p.code).sort();
+	assert.deepEqual(codes, ["bad_freq", "bad_tone", "id_range", "too_many"]);
+});
+
+test("the air band and broadcast FM are receive only: a DMR channel there is warned", () => {
+	assert.deepEqual([64990000, 65000000, 107990000, 108000000, 136990000, 137000000].map(listenBand), [null, "bcast", "bcast", "air", "air", null]);
+	const m = empty();
+	const ch = (name, rxHz, mode, rxOnly) => newChannel({ name, rxHz, txHz: rxHz, mode, rxOnly });
+	m.channels.push(ch("c0", 118100000, "fm", true), ch("c1", 98500000, "fm", false), ch("c2", 121500000, "dmr", true), ch("c3", 146520000, "fm", false));
+	const warned = validate(m).filter((p) => p.code.startsWith("listen_")).map((p) => [p.item.name, p.code]);
+	assert.deepEqual(warned, [["c2", "listen_dmr_air"]]);
+});
+
+test("a channel read with RX in a listen band and another TX frequency gets RX Only and TX on RX (#924)", () => {
+	const m = empty();
+	// as a radio or an older editor stored it: RX in the air band, TX left on 446.00625, not RX only
+	m.channels.push(newChannel({ name: "Air", rxHz: 122950000, txHz: 446006250, rxOnly: false }),
+		newChannel({ name: "Split", rxHz: 146520000, txHz: 446006250, rxOnly: false }),
+		newChannel({ name: "TxAir", rxHz: 146520000, txHz: 121500000, rxOnly: false }));
+	const back = decode(encode(m));
+	assert.deepEqual(back.channels.map((c) => [c.name, c.txHz, c.rxOnly]),
+		[["Air", 122950000, true], ["Split", 446006250, false], ["TxAir", 121500000, true]]);
+	// and the image saved or written from it says the same
+	assert.deepEqual(decode(encode(back)).channels.map((c) => c.txHz), [122950000, 446006250, 121500000]);
+});
+
+test("the DMR ID database is found by the radio across both areas", () => {
+	const img = CodeplugImage.blank();
+	const records = [];
+	for (let i = 0; i < 17500; i++) records.push({ id: 9870000 + 7 * i, text: `K${String(i).padStart(5, "0")} Op${i % 10}` });
+	records.push({ id: 9991234, text: "Q0TST Charlie Lawson Atlanta GA" }, { id: 9991234, text: "duplicate" });
+	records.push({ id: 2, text: "Ünïcode/Ä-test" });
+	const r = iddb.write(img, records, { textLen: 16 });
+	assert.equal(r.count, 17502);
+	assert.equal(r.rec, 15);
+	assert.ok(img.size > CODEPLUG_SPAN || r.top <= CODEPLUG_SPAN);
+	const ids = [2, 9870000, 9870000 + 7 * 17474, 9870000 + 7 * 17475, 9870000 + 7 * 17499, 9991234, 9870001];
+	const got = simDetail(img, ids).split("\n").filter((l) => l.startsWith("iddb"));
+	assert.deepEqual(got, [
+		"iddb count 17502",
+		'iddb 2 "Unicode A test"',
+		'iddb 9870000 "K00000 Op0"',
+		`iddb ${9870000 + 7 * 17474} "K17474 Op4"`,
+		`iddb ${9870000 + 7 * 17475} "K17475 Op5"`,
+		`iddb ${9870000 + 7 * 17499} "K17499 Op9"`,
+		'iddb 9991234 "Q0TST Charlie La"',
+		"iddb 9870001 -",
+	]);
+	const back = iddb.read(img.bytes);
+	assert.equal(back.length, 17502);
+	assert.deepEqual(back[0], { id: 2, text: "Unicode A test" });
+	assert.deepEqual(iddb.readHeader(img.bytes), { format: "N", rec: 15, count: 17502, textLen: 16 });
+
+	// A record size no editor text length gives (qdmr takes any): 41 bytes = 50 whole characters and 4 spare bits.
+	// The radio rounds down, and a read must not run into the next record
+	const odd = CodeplugImage.from(new Uint8Array(0));
+	iddb.write(odd, [{ id: 1, text: "A".repeat(48) }, { id: 2, text: "B".repeat(48) }], { textLen: 48 });
+	const oh = odd.bytes.subarray(iddb.AREA1, iddb.AREA1 + iddb.HEADER);
+	const rec39 = odd.bytes.slice(iddb.AREA1 + iddb.HEADER, iddb.AREA1 + iddb.HEADER + 2 * 39);
+	oh[3] = 41 + 0x4A;
+	odd.bytes.fill(0, iddb.AREA1 + iddb.HEADER, iddb.AREA1 + iddb.HEADER + 2 * 41);
+	odd.bytes.set(rec39.subarray(0, 39), iddb.AREA1 + iddb.HEADER);
+	odd.bytes.set(rec39.subarray(39), iddb.AREA1 + iddb.HEADER + 41);
+	assert.equal(iddb.readHeader(odd.bytes).textLen, 50);
+	assert.deepEqual(iddb.read(odd.bytes), [{ id: 1, text: "A".repeat(48) }, { id: 2, text: "B".repeat(48) }]);
+	// the room a radio has bounds it
+	const small = CodeplugImage.blank();
+	const cut = iddb.write(small, records, { textLen: 48, end: iddb.AREA2 + 39 * 10 });
+	assert.equal(cut.count, iddb.capacity(39, iddb.AREA2 + 39 * 10));
+	assert.ok(cut.dropped > 0);
+});
+
+test("longer database text is kept up to 48 characters", () => {
+	const img = CodeplugImage.blank();
+	iddb.write(img, [{ id: 9991234, text: "Q0TST Charlie Lawson Atlanta Georgia United States" }], { textLen: 48 });
+	const got = simDetail(img, [9991234]).split("\n").filter((l) => l.startsWith("iddb 9"));
+	assert.deepEqual(got, ['iddb 9991234 "Q0TST Charlie Lawson Atlanta Georgia United Stat"']);
+});
+
+test("a name keeps Latin-1 middot and degree bytes, not the font glyph bytes", () => {
+	// "·" (U+00B7) and "°" (U+00B0) are Latin-1 bytes B7 and B0; putName must keep them as such (TEXT_TO_BYTE no longer
+	// maps them), and getName must read them back as the characters
+	const n = new Uint8Array(16).fill(0xFF);
+	putName(n, 0, n.length, "A·B°C");
+	assert.equal(n[1], 0xB7);
+	assert.equal(n[3], 0xB0);
+	assert.equal(getName(n, 0, n.length), "A·B°C");
+});
+
+test("a Chinese name round-trips as UTF-8 and nameBytes counts it in bytes", () => {
+	// 中 = E4 B8 AD, 道 = E9 81 93
+	assert.equal(nameBytes("中道"), 6);
+	assert.equal(nameBytes("A·B"), 3);	// the middot kept as one Latin-1 byte
+	const n = new Uint8Array(16).fill(0xFF);
+	putName(n, 0, n.length, "中道");
+	assert.deepEqual([...n.slice(0, 6)], [0xE4, 0xB8, 0xAD, 0xE9, 0x81, 0x93]);
+	assert.equal(getName(n, 0, n.length), "中道");
+	// a mixed Latin-1 and UTF-8 name round-trips too
+	const m = new Uint8Array(16).fill(0xFF);
+	putName(m, 0, m.length, "A中");
+	assert.deepEqual([...m.slice(0, 4)], [0x41, 0xE4, 0xB8, 0xAD]);
+	assert.equal(getName(m, 0, m.length), "A中");
+});
+
+test("font glyph bytes 0x80-0x85 round-trip, a name's 0xFF terminator stops reading", () => {
+	// 0x80-0x85 are the font's extra glyphs with no Latin-1 byte (…, middle dot, →, degree, ⤒, ⤓). A codeplug that
+	// already holds them must decode and save back to the same bytes, not turn them into '?'
+	for (const b of [0x80, 0x81, 0x82, 0x83, 0x84, 0x85]) {
+		const field = new Uint8Array(16).fill(0xFF);
+		field[0] = b;
+		const text = getName(field, 0, field.length);
+		const saved = new Uint8Array(16).fill(0xFF);
+		putName(saved, 0, saved.length, text);
+		assert.equal(saved[0], b, `glyph byte 0x${b.toString(16)} round-trips`);
+	}
+	// ÿ (U+00FF) is the name terminator, not a Latin-1 letter the field can hold: putName writes '?' for it
+	const y = new Uint8Array(16).fill(0xFF);
+	putName(y, 0, y.length, "ÿ");
+	assert.equal(y[0], 0x3F);
+	assert.equal(getName(y, 0, y.length), "?");
+	assert.equal(nameBytes("ÿ"), 1);
+});
+
+// --- Reaching the radio (transport.js) against a simulated radio ---
+
+import { CpsSerial, changes, writeRanges, TransportError, keepIdentity } from "../static/js/codeplug/transport.js";
+import { concat } from "../static/js/flasher/bytes.js";
+import { FakeCpsRadio } from "../static/js/codeplug/fakecps.js";
+import { makeBundle } from "../static/js/flasher/backup.js";
+import { CONVERTERS } from "../static/js/flasher/codeplug.js";
+import { FastLink, FastError } from "../static/js/codeplug/fastlink.js";
+import { encodeBlock, decodeBlock } from "../static/js/flasher/lz4.js";
+import { Link, browserErrorKey } from "../static/js/flasher/link.js";
+import { updateFor } from "../static/js/flasher/version.js";
+
+const RADIOS = [
+	{ id: "dm1701", codeplug: { base: 0, end: 0xE00000, names: ["DM-1701", "dm1701"] } },
+	{ id: "dm32", codeplug: { base: 0x700000, end: 0xF00000, names: ["DM-32UV", "dm32"] } },
+	{ id: "sim", codeplug: { base: 0, end: 0xE00000, names: ["sim"] } },
+];
+
+// cpsSim as a radio on a serial port: its stdin and stdout as a stream (buf, clear, take, write, close). The flash is
+// dumped to a file when the stream closes. drop(frame bytes) -> true loses that write on the way, as an overrun would
+function simRadio(args = [], { drop = null } = {}) {
+	const d = mkdtempSync(join(tmpdir(), "rfoundry-fast-"));
+	const dump = join(d, "flash.bin");
+	const p = spawn(fx.cpssim, [...args, "--dump", dump], { stdio: ["pipe", "pipe", "inherit"] });
+	const s = {
+		buf: new Uint8Array(0),
+		clear() { s.buf = new Uint8Array(0); },
+		take(n) {
+			const o = s.buf.slice(0, n);
+			s.buf = s.buf.slice(n);
+			return o;
+		},
+		async write(data) {
+			if (drop?.(data)) return;
+			p.stdin.write(data);
+		},
+		// the flash as the radio left it
+		async close() {
+			const done = new Promise((r) => p.on("close", r));
+			p.stdin.end();
+			await done;
+			const flash = new Uint8Array(readFileSync(dump));
+			rmSync(d, { recursive: true, force: true });
+			return flash;
+		},
+	};
+	p.stdout.on("data", (b) => { s.buf = concat(s.buf, new Uint8Array(b)); });
+	return s;
+}
+
+const flashImage = (flash) => CodeplugImage.from(flash.slice(0, CODEPLUG_SPAN));
+
+test("a radio with its codeplug at a base reads and writes at that base", async () => {
+	const start = encode(rich());
+	const radio = new FakeCpsRadio({ board: "DM-32UV", base: 0x700000, end: 0xF00000, image: start.bytes, cable: true });
+	radio.spi.fill(0x5A, 0x700000 + 0x604B, 0x700000 + 0x6100);	// the radio's own settings block
+	const tr = new CpsSerial(radio.stream(), { cable: true });
+	const { radio: r } = await tr.identify(RADIOS);
+	assert.equal(r.id, "dm32");
+	const read = await tr.read();
+	const m = decode(read);
+	assert.equal(detail(m), detail(decode(start)));
+
+	m.channels.find((c) => c.name === "Repeater").name = "Repeater 2";
+	m.contacts.push(newContact({ name: "Local 9", id: 9 }));
+	const want = encode(m);
+	want.bytes.fill(0x00, 0x604B, 0x6060);	// a file's stale settings bytes must never reach the radio
+	const res = await tr.write(want, read);
+	assert.ok(res.bytes < 64, `bytes sent: ${res.bytes}`);
+	assert.ok(radio.writes.every(([a]) => a >= 0x700000), "every write at the base");
+	await tr.verify(want, res.plan);
+	await tr.finish();
+	assert.equal(radio.reloads, 1);
+	assert.ok(radio.spi.subarray(0x700000 + 0x604B, 0x700000 + 0x6100).every((x) => x === 0x5A), "settings block kept");
+	assert.equal(detail(decode(await tr.read())), detail(m));
+});
+
+test("the radio's release reaches the editor, which offers a newer one (editor update notice)", async () => {
+	const tr = new CpsSerial(new FakeCpsRadio({ board: "DM-1701", release: "v26.8" }).stream());
+	await tr.identify(RADIOS);
+	assert.equal(tr.probe.version.release, "v26.8");
+	const releases = [{ board: tr.radio.id, version: "v26.10", variant: "full" }, { board: tr.radio.id, version: "v26.11", variant: "fm" }];
+	assert.equal(updateFor(releases, tr.radio.id, tr.probe.version.release)?.version, "v26.10");
+	const dev = new CpsSerial(new FakeCpsRadio({ board: "DM-1701" }).stream());
+	await dev.identify(RADIOS);
+	assert.equal(dev.probe.version.release, undefined, "a developer's build names no release");
+	const built = new CpsSerial(new FakeCpsRadio({ board: "DM-1701", gitTime: 1000 }).stream());
+	await built.identify(RADIOS);
+	assert.equal(built.probe.version.git_time, "1000");
+	assert.equal(updateFor([{ board: built.radio.id, version: "v26.10", git_time: 2000 }], built.radio.id, built.probe.version.release,
+		Number(built.probe.version.git_time))?.version, "v26.10");
+});
+
+test("an ID database goes to the radio and nothing past its room", async () => {
+	const radio = new FakeCpsRadio({ board: "dm1701" });
+	const tr = new CpsSerial(radio.stream());
+	await tr.identify(RADIOS);
+	const img = encode(rich());
+	const recs = Array.from({ length: 20000 }, (_, i) => ({ id: 9900000 + i, text: `W${i} Name` }));
+	iddb.write(img, recs, { textLen: 32 });
+	await tr.write(img, null, { iddb: true });
+	// its header erased before anything else of it and its sector written last (iddb-compact.md 4.3): a write cut
+	// short leaves no database, never a new header over old records
+	const db = radio.writes.filter(([a]) => a >= iddb.AREA1);
+	assert.deepEqual(db[0], [iddb.AREA1, 32], "the header erased first");
+	assert.ok(db[db.length - 1][0] < iddb.AREA1 + 4096, "the header's sector last");
+	const steps = [];
+	const back = await tr.read({ progress: (n, total) => steps.push([n, total]) });
+	assert.ok(steps.every(([n, t], i) => t === steps[0][1] && (!i || n >= steps[i - 1][0])), "CPS read progress");
+	assert.equal(steps.at(-1)[0], steps[0][1]);
+	assert.equal(iddb.read(back.bytes).length, 20000);
+	assert.deepEqual(iddb.read(back.bytes)[19999], { id: 9919999, text: "W19999 Name" });
+	// the codeplug first, the database after it (a read that offers the database): the same bytes
+	const part = await tr.read({ iddb: false });
+	assert.ok(tr.iddbBytes(part) > 20000 * 24, `database bytes ${tr.iddbBytes(part)}`);
+	await tr.readIddb(part);
+	assert.deepEqual(part.bytes, back.bytes);
+	const tiny = new CpsSerial(new FakeCpsRadio({ board: "dm1701" }).stream());
+	await tiny.identify([{ id: "x", codeplug: { base: 0, end: 0xD9000, names: ["dm1701"] } }]);
+	await assert.rejects(tiny.write(img, null, { iddb: true }), (e) => e instanceof TransportError && e.code === "iddb_too_big");
+});
+
+test("a radio swapped on the cable is told apart by its chip UID", async () => {
+	// one cable, two radios: the stream answers for whichever is plugged in
+	const a = new FakeCpsRadio({ board: "DM-1701", image: encode(rich()).bytes, uid: 0x11 });
+	const other = rich();
+	other.channels[0].name = "Other radio";
+	const b = new FakeCpsRadio({ board: "DM-1701", image: encode(other).bytes, uid: 0x22 });
+	let on = a;
+	const sa = a.stream(), sb = b.stream();
+	const cable = {
+		get buf() { return (on === a ? sa : sb).buf; },
+		clear() { (on === a ? sa : sb).clear(); },
+		take(n) { return (on === a ? sa : sb).take(n); },
+		write(d) { return (on === a ? sa : sb).write(d); },
+		async close() {},
+	};
+	const tr = new CpsSerial(cable);
+	const uidA = await tr.who(RADIOS);
+	const seen = await tr.read({ iddb: false });
+	on = b;
+	const uidB = await tr.who(RADIOS);
+	assert.ok(uidA && uidB && uidA !== uidB);
+	// what a write against the first radio's bytes would leave on the second: the channel it never sent
+	const want = encode(rich());
+	const stale = await tr.plan(want, seen);
+	assert.equal(stale.bytes, 0, "nothing differs from the first radio's bytes");
+	const res = await tr.write(want, await tr.read({ iddb: false }));
+	assert.ok(res.bytes > 0);
+	assert.equal(detail(decode(await tr.read({ iddb: false }))), detail(decode(want)));
+});
+
+test("one codeplug into several radios keeps each radio's name, DMR ID and boot text", async () => {
+	const own = rich();
+	Object.assign(own.general, { radioName: "Q1AAA", dmrId: 9991234, bootLine1: "Unit 7", bootLine2: "Fleet" });
+	const radio = new FakeCpsRadio({ board: "DM-1701", image: encode(own).bytes });
+	const tr = new CpsSerial(radio.stream());
+	await tr.identify(RADIOS);
+	const have = await tr.read({ iddb: false });
+	const fleet = rich();
+	Object.assign(fleet.general, { radioName: "BASE", dmrId: 9990001, bootLine1: "Base", bootLine2: "" });
+	fleet.channels[0].name = "Fleet ch 1";
+	const file = encode(fleet), want = keepIdentity(file, have);
+	assert.ok((await tr.plan(want, have)).bytes < (await tr.plan(file, have)).bytes);
+	const res = await tr.write(want, have);
+	await tr.verify(want, res.plan);
+	const back = decode(await tr.read({ iddb: false }));
+	assert.deepEqual([back.general.radioName, back.general.dmrId, back.general.bootLine1, back.general.bootLine2],
+		["Q1AAA", 9991234, "Unit 7", "Fleet"]);
+	assert.equal(back.channels[0].name, "Fleet ch 1");
+	assert.equal(back.general.groupHang, fleet.general.groupHang);
+});
+
+test("the fast protocol reads what the CPS reads, and writes only the blocks that changed", async () => {
+	const s = simRadio(["--populate"]);
+	const tr = new CpsSerial(s);
+	await tr.identify(RADIOS);
+	assert.ok(tr.fast && tr.fast.stageMax > 0, "INFO");
+	assert.ok(tr.compact, "IDDB_COMPACT listed");
+	const fast = await tr.read({ iddb: false });
+	tr.fast = null;
+	const cps = await tr.read({ iddb: false });
+	await tr.identify(RADIOS);
+	assert.equal(detail(decode(fast)), detail(decode(cps)));
+	const before = tr.fl.wire;
+	const again = await tr.read({ iddb: false, cache: fast });		// nothing changed: SUMS only
+	assert.ok(tr.fl.wire - before < 1000, `cached read moved ${tr.fl.wire - before} bytes`);
+	assert.deepEqual(again.bytes, fast.bytes);
+
+	const m = decode(fast);
+	m.channels[0].name = "Fast 1";
+	const want = encode(m);
+	const plan = await tr.plan(want, fast);
+	assert.equal(plan.blocks, 1, "one channel: one block");
+	const res = await tr.write(want, fast);
+	await tr.verify(want, res.plan);
+	await tr.finish();
+	assert.equal(simDetailFlash(await s.close()), detail(m));
+});
+
+test("a fast request to a radio that went away is a lost connection, not a radio that won't answer", async () => {
+	// a stream nobody answers on; lost as SerialStream's pump sets it when the USB device disappears
+	const s = { buf: new Uint8Array(0), lost: false, clear() {}, take() {}, async write() {} };
+	const fl = new FastLink(new Link(s, { timeout: 20 }));
+	fl.limits = { sums: 16 };
+	await assert.rejects(fl.sums(0, 1), (e) => e instanceof FastError && e.status === "no answer");
+	s.lost = true;
+	await assert.rejects(fl.sums(0, 1), (e) => e.name === "NetworkError" && browserErrorKey(e) === "flash.err.connection_lost");
+});
+
+test("a DATA frame lost in a window sends the block again", async () => {
+	let lost = 0;
+	const s = simRadio(["--populate"], { drop: (f) => f.length > 64 * 3 && lost++ === 0 });	// a window of DATA frames
+	const tr = new CpsSerial(s);
+	await tr.identify(RADIOS);
+	const have = await tr.read({ iddb: false });
+	const m = decode(have);
+	for (const c of m.channels) c.name = `Again ${c.number}`;
+	const want = encode(m);
+	const res = await tr.write(want, have);
+	await tr.verify(want, res.plan);
+	await tr.finish();
+	assert.equal(lost, 1);
+	assert.equal(simDetailFlash(await s.close()), detail(m));
+});
+
+test("a format C database written fast is read by the radio; an older radio gets the CPS", async () => {
+	const recs = Array.from({ length: 30000 }, (_, i) => ({ id: 9900000 + 3 * i, text: `K${i} ${["Bob", "Ann", "Joe"][i % 3]} Atlanta GA` }));
+	const s = simRadio(["--populate"]);
+	const tr = new CpsSerial(s);
+	await tr.identify(RADIOS);
+	const have = await tr.read({ iddb: false });
+	const want = have.clone();
+	iddb.write(want, recs, { format: "C" });
+	const res = await tr.write(want, have, { iddb: true });
+	await tr.verify(want, res.plan);
+	await tr.finish();
+	const flash = await s.close();
+	const ids = [9900000, 9900000 + 3 * 29999, 9900001];
+	const got = simDetailFlash(flash, ids).split("\n").filter((l) => l.startsWith("iddb"));
+	assert.deepEqual(got, ["iddb count 30000", 'iddb 9900000 "K0 Bob Atlanta GA"', `iddb ${9900000 + 3 * 29999} "K29999 Joe Atlanta GA"`, "iddb 9900001 -"]);
+
+	// the codeplug first, the database after it, fast: the same bytes as one read
+	const s4 = simRadioFrom(flash);
+	const tr4 = new CpsSerial(s4);
+	await tr4.identify(RADIOS);
+	// one pass: the total known from the start, never going back
+	const steps = [];
+	const whole = await tr4.read({ progress: (n, total) => steps.push([n, total]) });
+	assert.ok(steps.length > 10 && steps.every(([n, t], i) => t === steps[0][1] && n <= t && (!i || n >= steps[i - 1][0])), "fast read progress");
+	assert.equal(steps.at(-1)[0], steps[0][1]);
+	const part = await tr4.read({ iddb: false });
+	assert.ok(tr4.iddbBytes(part) > 0);
+	await tr4.readIddb(part);
+	assert.deepEqual(part.bytes, whole.bytes);
+	await s4.close();
+
+	// refreshed: one record more near the start changes few pages
+	const again = flashImage(flash);
+	const more = again.clone();
+	iddb.write(more, [...recs, { id: 9900001, text: "Q5NEW New" }], { format: "C" });
+	const s3 = simRadioFrom(flash);
+	const tr3 = new CpsSerial(s3);
+	await tr3.identify(RADIOS);
+	const p = await tr3.plan(more, again, { iddb: true });
+	assert.ok(p.blocks <= 4, `blocks for one new record: ${p.blocks}`);
+	// written as patches of the pages the radio holds (cps-fast.md 3.7): a few dozen bytes each. The header block's
+	// two writes go plain, as their plain streams (a mostly erased block) are shorter
+	const plain = p.plan.reduce((n, [, b]) => n + (b.every((x) => x === 0xFF) ? 0 : encodeBlock(b).length), 0);
+	assert.ok(p.bytes * 10 < plain, `planned ${p.bytes} stream bytes as patches, ${plain} whole`);
+	const r3 = await tr3.write(more, again, { iddb: true });
+	await tr3.verify(more, r3.plan);
+	assert.ok(tr3.fl.patched >= 1 && r3.bytes < 300, `${tr3.fl.patched} patches, ${r3.bytes} stream bytes`);
+	await tr3.finish();
+	const got3 = simDetailFlash(await s3.close(), [9900001]).split("\n").filter((l) => l.startsWith("iddb"));
+	assert.deepEqual(got3, ["iddb count 30001", 'iddb 9900001 "Q5NEW New"']);
+
+	const old = simRadio(["--populate", "--features", "FM,DMR"]);
+	const tr2 = new CpsSerial(old);
+	await tr2.identify(RADIOS);
+	assert.equal(tr2.fast, null);
+	assert.equal(tr2.compact, false);
+	const h2 = await tr2.read({ iddb: false });
+	const m2 = decode(h2);
+	m2.channels[0].name = "Old radio";
+	const w2 = encode(m2);
+	const r2 = await tr2.write(w2, h2);
+	await tr2.verify(w2, r2.plan);
+	await tr2.finish();
+	assert.equal(simDetailFlash(await old.close()), detail(m2));
+});
+
+test("a refused write and an unknown radio are reported", async () => {
+	const radio = new FakeCpsRadio({ board: "DM-1701", end: 0x30000 });	// no room for the flash codeplug
+	const tr = new CpsSerial(radio.stream());
+	await tr.identify(RADIOS);
+	await assert.rejects(tr.write(encode(rich()), null), (e) => e.code === "write_refused");
+	const other = new CpsSerial(new FakeCpsRadio({ board: "GD-77" }).stream());
+	await assert.rejects(other.identify(RADIOS), (e) => e.code === "unknown_radio" && e.params.board === "GD-77");
+});
+
+test("a radio still holding another firmware's settings data is prepared, then written", async () => {
+	const radio = new FakeCpsRadio({ board: "DM-1701", foreign: true });
+	const tr = new CpsSerial(radio.stream());
+	await tr.identify(RADIOS);
+	assert.equal((await tr.storage()).region, "foreign");
+	await assert.rejects(tr.write(encode(rich()), null), (e) => e.code === "storage_foreign");
+	assert.equal(await tr.claimStorage(), true);
+	assert.equal(radio.claims, 1);
+	assert.equal((await tr.storage()).region, "ours");
+	const want = encode(rich());
+	const res = await tr.write(want, null);
+	await tr.verify(want, res.plan);
+});
+
+test("an ID database range holding foreign data is claimed through the same op; an older build reports none", async () => {
+	const radio = new FakeCpsRadio({ board: "DM-1701", rangeForeign: true });
+	const tr = new CpsSerial(radio.stream());
+	await tr.identify(RADIOS);
+	const st = await tr.storage();
+	assert.equal(st.region, "ours");
+	assert.equal(st.rangeForeign, true);
+	assert.equal(await tr.claimStorage(), true);
+	assert.equal(radio.claims, 1);
+	assert.equal((await tr.storage()).rangeForeign, false);
+	// a build that ends INFO before the flags byte: no range to claim, the region read as before
+	const old = new CpsSerial(new FakeCpsRadio({ board: "DM-1701" }).stream());
+	await old.identify(RADIOS);
+	assert.deepEqual([(await old.storage()).region, (await old.storage()).rangeForeign], ["ours", false]);
+});
+
+test("with both the settings region and the range foreign, the region is claimed first, then the range", async () => {
+	const radio = new FakeCpsRadio({ board: "DM-1701", foreign: true, rangeForeign: true });
+	const tr = new CpsSerial(radio.stream());
+	await tr.identify(RADIOS);
+	assert.deepEqual([(await tr.storage()).region, (await tr.storage()).rangeForeign], ["foreign", false]);
+	assert.equal(await tr.claimStorage(), true);
+	assert.deepEqual([(await tr.storage()).region, (await tr.storage()).rangeForeign], ["ours", true]);
+	assert.equal(await tr.claimStorage(), true);
+	assert.equal(radio.claims, 2);
+	assert.equal((await tr.storage()).rangeForeign, false);
+});
+
+test("a sector left pending by an interrupted write is retried; verify skips the live VFOs", async () => {
+	const radio = new FakeCpsRadio({ board: "DM-1701" });
+	const tr = new CpsSerial(radio.stream());
+	await tr.identify(RADIOS);
+	radio.sector = new Uint8Array(4096);	// a session that stopped between X 1 and X 3
+	radio.pending = 0x5000;
+	const want = encode(rich());
+	const res = await tr.write(want, null);
+	radio.spi[0x7590] ^= 0xFF;		// the radio shows its live VFO A there, not the bytes written
+	radio.spi[0x75FF] ^= 0xFF;
+	await tr.verify(want, res.plan);
+	radio.spi[0x7600] ^= 0xFF;
+	await assert.rejects(tr.verify(want, res.plan), (e) => e.code === "verify_failed" && e.params.addr === 0x7600);
+});
+
+test("a read-back the radio refuses part way is reported as such, not as a mismatch", async () => {
+	const radio = new FakeCpsRadio({ board: "DM-1701" });
+	const tr = new CpsSerial(radio.stream());
+	await tr.identify(RADIOS);
+	const want = encode(rich());
+	const res = await tr.write(want, null);
+	const answer = radio.answer.bind(radio);
+	radio.answer = (req) => (req[0] === 0x52 ? new Uint8Array([0x2D]) : answer(req));
+	await assert.rejects(tr.verify(want, res.plan), (e) => e.code === "verify_incomplete" && e.params.addr === res.plan[0][1][0][0]);
+});
+
+test("a backup's codeplug is offered for restore only in RadioFoundry's layout", () => {
+	const bundle = (data) => ({ meta: { firmware_now: { kind: "rfoundry" } }, parts: new Map([["spi-flash", { data }]]) });
+	assert.deepEqual(targets(bundle(encode(rich()).bytes)), ["codeplug"]);
+	const noise = new Uint8Array(CODEPLUG_SPAN);
+	for (let i = 0; i < noise.length; i++) noise[i] = (i * 7919 + (i >> 5)) & 0xFF;
+	assert.deepEqual(targets(bundle(noise)), []);
+});
+
+test("a backup of a smaller memory chip is offered for restore when it covers the codeplug's regions", () => {
+	const bundle = (data) => ({ meta: { firmware_now: { kind: "rfoundry" } }, parts: new Map([["spi-flash", { data }]]) });
+	const img = encode(rich()).bytes;
+	assert.deepEqual(targets(bundle(img.slice(0, 0x100000))), ["codeplug"], "a 1 MB chip");
+	assert.deepEqual(targets(bundle(img.slice(0, TFTP_SIZE - 1))), [], "short of the codeplug's end");
+});
+
+test("the codeplug editor turns a radio without a settings region away before reading, and sizes the room by its chip", async () => {
+	const none = new FakeCpsRadio({ board: "DM-1701", size: 0x100000, noMap: true, radioInfo: true });
+	await assert.rejects(new CpsSerial(none.stream()).identify(RADIOS), (e) => e.code === "no_storage" && e.params.flash === 0x100000);
+	assert.equal(none.readBytes, 0, "nothing read");
+	// a map whose flash didn't start answers INFO with region 0: not a small chip
+	const dead = new CpsSerial(new FakeCpsRadio({ board: "DM-1701", region: 0 }).stream());
+	await dead.identify(RADIOS);
+	assert.equal((await dead.storage()).region, "none");
+	// a chip with a map, smaller than the board's usual one: the room ends with the chip
+	const small = new FakeCpsRadio({ board: "DM-1701", size: 0x100000, end: 0x100000, radioInfo: true });
+	const tr = new CpsSerial(small.stream());
+	await tr.identify(RADIOS);
+	assert.equal(tr.end, 0x100000);
+	const img = await tr.read();
+	assert.equal(decode(img).channels.length, 0);
+	// without radio info: the board's room, as before
+	const plain = new CpsSerial(new FakeCpsRadio({ board: "DM-1701" }).stream());
+	await plain.identify(RADIOS);
+	assert.equal(plain.end, 0xE00000);
+});
+
+test("a backup of a 1 MB memory chip converts to a codeplug image", async () => {
+	const img = encode(rich()).bytes;
+	const parts = [{ file: "spi-flash.bin", what: "spi-flash", addr: 0, data: img.slice(0, 0x100000), complete: true }];
+	const zip = await makeBundle({ radio: { board: "md380", name: "MD-380" }, firmware_now: { kind: "rfoundry" } }, parts);
+	const out = await CONVERTERS.find((c) => c.id === "backup-to-image").convert(zip);
+	assert.equal(out.data.length, CODEPLUG_SPAN);
+	assert.equal(decode(CodeplugImage.from(out.data)).channels.length, decode(CodeplugImage.from(img)).channels.length);
+});
+
+test("changed runs stay inside their ranges and sectors", () => {
+	const a = new Uint8Array(0x3000), b = a.slice();
+	b[0x0FFE] = 1;
+	b[0x1001] = 2;
+	b[0x1010] = 3;
+	b[0x2500] = 4;
+	const plan = changes(b, a, [[0, 0x2000]]);
+	assert.deepEqual(plan.map(([s, runs]) => [s, runs.map(([x, d]) => [x, d.length])]), [[0, [[0x0FFE, 1]]], [0x1000, [[0x1001, 16]]]]);
+	assert.ok(writeRanges().every(([x, y]) => y <= 0x604B || x >= 0x6060));
+});
+
+import { tftpBytes, datedName } from "../static/js/editor/files.js";
+import { TFTP_SIZE } from "../static/js/codeplug/image.js";
+
+test("saved files are named after the codeplug with the local date and time, replacing a date already there", () => {
+	const when = new Date(2026, 10, 10, 22, 15);	// local time, month from 0
+	assert.equal(datedName("dm32-codeplug", when), "dm32-codeplug-2026-11-10-2215");
+	assert.equal(datedName("dm32-codeplug-2026-11-09-0805", when), "dm32-codeplug-2026-11-10-2215");
+	assert.equal(datedName("", when), "codeplug-2026-11-10-2215");
+	assert.equal(datedName(undefined, when), "codeplug-2026-11-10-2215");
+	assert.equal(datedName("2026-11-09-0805", when), "2026-11-09-0805-2026-11-10-2215");	// only a suffix is a date
+	assert.equal(datedName("trip 2026", new Date(2027, 0, 2, 3, 4)), "trip 2026-2027-01-02-0304");
+});
+
+test("codeplug.bin for USB network mode carries the ID database when there is one", () => {
+	const plain = CodeplugImage.from(new Uint8Array(0));
+	assert.equal(tftpBytes(plain).length, TFTP_SIZE);
+	const withDb = CodeplugImage.from(new Uint8Array(0));
+	const recs = Array.from({ length: 40000 }, (_, i) => ({ id: 9900000 + i, text: `W${i} Name` }));
+	const r = iddb.write(withDb, recs, { textLen: 16 });
+	assert.ok(r.top > CODEPLUG_SPAN);	// area 2 in use: past the cps_client image size
+	const out = tftpBytes(withDb);
+	assert.equal(out.length, r.top);
+	assert.deepEqual(iddb.readHeader(out), { format: "N", rec: 15, count: 40000, textLen: 16 });
+	assert.deepEqual(iddb.read(out)[39999], { id: 9939999, text: "W39999 Name" });
+	assert.deepEqual(out.subarray(0, TFTP_SIZE), withDb.bytes.subarray(0, TFTP_SIZE));
+	// a small database (area 1 only, inside the plain size) keeps the plain size
+	const small = CodeplugImage.from(new Uint8Array(0));
+	iddb.write(small, recs.slice(0, 10), { textLen: 16 });
+	assert.equal(tftpBytes(small).length, TFTP_SIZE);
+});
+
+test("a format C database is read by the radio's lookup: codes, literals, empty tokens, both areas", () => {
+	const first = ["Bob", "Ann", "Joe", "Sue"], cities = Array.from({ length: 300 }, (_, k) => `City${k} GA`);
+	const recs = [];
+	for (let i = 0; i < 90000; i++) recs.push({ id: 9800000 + 2 * i, text: `K${i} ${first[i % 4]} ${cities[i % 300]}` });
+	recs.push({ id: 7, text: "W1AW" }, { id: 8, text: "Q0TST  Spaced" }, { id: 9, text: "X".repeat(60) }, { id: 10, text: "" });
+	const img = CodeplugImage.blank();
+	const r = iddb.write(img, recs, { format: "C" });
+	assert.equal(r.format, "C");
+	assert.equal(r.count, 90004);
+	assert.ok(iddb.extent(img.bytes) > iddb.AREA2, "area 2 in use");
+	const h = iddb.readHeader(img.bytes);
+	assert.equal(h.format, "C");
+	assert.ok(h.dict > 128, "2-byte codes in use");
+	const last = 9800000 + 2 * 89999;
+	const ids = [7, 8, 9, 10, 9800000, 9800000 + 2 * 45000, last, 9800001, last + 1];
+	const got = simDetail(img, ids).split("\n").filter((l) => l.startsWith("iddb"));
+	assert.deepEqual(got, [
+		"iddb count 90004", 'iddb 7 "W1AW"', 'iddb 8 "Q0TST Spaced"', `iddb 9 "${"X".repeat(48)}"`, 'iddb 10 ""',
+		'iddb 9800000 "K0 Bob City0 GA"', `iddb ${9800000 + 2 * 45000} "K45000 Bob City0 GA"`,
+		`iddb ${last} "K89999 Sue City299 GA"`, "iddb 9800001 -", `iddb ${last + 1} -`,
+	]);
+	const back = iddb.read(img.bytes);
+	assert.equal(back.length, 90004);
+	assert.deepEqual(back.find((x) => x.id === 8), { id: 8, text: "Q0TST Spaced" });
+
+	// written again against itself with one record more: the dictionary and most pages stay as they were
+	const again = img.clone();
+	iddb.write(again, [...recs, { id: 9800001, text: "Q5NEW Bob City5 GA" }], { format: "C" });
+	let pages = 0;
+	for (let a = iddb.AREA1; a < iddb.extent(again.bytes); a += 4096) {
+		if (a >= iddb.AREA1 + iddb.AREA1_SIZE && a < iddb.AREA2) continue;
+		if (!again.bytes.subarray(a, a + 4096).every((x, k) => x === img.bytes[a + k])) pages++;
+	}
+	assert.ok(pages <= 4, `pages changed by one record: ${pages}`);
+	assert.deepEqual(simDetail(again, [9800001]).split("\n").filter((l) => l.startsWith("iddb 9")), ['iddb 9800001 "Q5NEW Bob City5 GA"']);
+
+	// the size estimate is close to the size written
+	const est = iddb.estimateCompact(recs);
+	const size = iddb.extent(img.bytes) - iddb.AREA1 - (iddb.AREA2 - iddb.AREA1 - iddb.AREA1_SIZE);
+	assert.ok(Math.abs(est.bytes - size) / size < 0.1, `estimate ${est.bytes}, written ${size}`);
+});
+
+test("a format C database goes to an older radio as format N, and to TFTP as format N", () => {
+	const recs = Array.from({ length: 300000 }, (_, i) => ({ id: 9600000 + i, text: `K${i} Name ${i % 7 ? "Short" : "A much longer city name here"}` }));
+	const img = CodeplugImage.blank();
+	iddb.write(img, recs, { format: "C" });
+	const end = 0xE00000;	// a radio's room
+	const n = img.clone();
+	const r = iddb.convert(n, "N", { end });
+	assert.equal(iddb.readHeader(n.bytes).format, "N");
+	assert.equal(iddb.readHeader(n.bytes).textLen, 48);
+	assert.equal(r.count + r.dropped, 300000);
+	// a tighter room: records left out, counted
+	const tight = img.clone();
+	const t2 = iddb.convert(tight, "N", { end: iddb.AREA2 + 0x100000 });
+	assert.ok(t2.dropped > 0 && t2.count + t2.dropped === 300000);
+	const out = tftpBytes(img);
+	assert.equal(iddb.readHeader(out).format, "N");
+	assert.equal(iddb.readHeader(img.bytes).format, "C", "the editor's image is left as it was");
+	assert.equal(iddb.convert(n, "N"), null, "already format N");
+	// a format the editor can't read back (n: area 2 in the voice prompts) is left alone, never rewritten empty
+	const vp = CodeplugImage.blank();
+	iddb.write(vp, recs.slice(0, 10), { textLen: 16 });
+	vp.bytes[iddb.AREA1 + 2] = 0x6E;
+	const before = vp.bytes.slice();
+	assert.equal(iddb.convert(vp, "C"), null);
+	assert.equal(iddb.convert(vp, "N"), null);
+	assert.deepEqual(tftpBytes(vp).subarray(iddb.AREA1, iddb.AREA1 + 64), before.subarray(iddb.AREA1, iddb.AREA1 + 64));
+	// TFTP: cut to the radio's room like a write
+	const capped = tftpBytes(img, iddb.AREA2 + 0x100000);
+	assert.ok(capped.length <= iddb.AREA2 + 0x100000 && iddb.readHeader(capped).count === t2.count);
+});
+
+test("LZ4 with a dictionary: a patch decodes against the old block, and a plain stream is as before", () => {
+	const old = new Uint8Array(4096).fill(0xFF);
+	let x = 1;
+	for (let i = 0; i < 3600; i++) old[i] = 0x41 + ((x = (x * 1103515245 + 12345) >>> 0) >>> 24) % 26;
+	const b = new Uint8Array(4096);
+	b.set(old.subarray(0, 1000));
+	b.set(new TextEncoder().encode("Q5NEW New Record"), 1000);
+	b.set(old.subarray(1000, 4096 - 16), 1016);
+	const patch = encodeBlock(b, old), plain = encodeBlock(b);
+	assert.ok(patch.length < 64 && patch.length * 10 < plain.length, `patch ${patch.length}, plain ${plain.length}`);
+	assert.deepEqual(decodeBlock(patch, 4096, old), b);
+	assert.deepEqual(decodeBlock(plain, 4096), b);
+	assert.throws(() => decodeBlock(patch, 4096), /corrupt/);		// it needs the dictionary
+});

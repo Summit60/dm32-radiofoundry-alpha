@@ -1,0 +1,43 @@
+# Proprietary AMBE codec material and stock firmware: never commit
+codec/
+*.codec
+stock/
+# Keys, dumps and recordings (AGENTS.md rule 2): never commit. tests/data/voice is tracked by name (its README)
+*.key
+*.pem
+*.dfu
+*.ambe
+*.wav
+*.raw
+# Build output and images (images can contain a merged codec)
+build/
+*.bin
+*.sgl
+*.elf
+*.map
+*.o
+*.d
+*.dSYM/
+tests/host/out/
+
+# Local provenance record (names the aftermarket firmware sources); never committed
+PROVENANCE.md
+
+# Bench tool output
+bench-results/
+__pycache__/
+
+# Python caches (tools, tests/hil)
+__pycache__/
+.pytest_cache/
+
+# Personal README drafts; never committed
+personal_notes.md
+
+# Browser automation output (Playwright screenshots and snapshots)
+.playwright-mcp/
+
+# Local agent notes and settings (machine-specific; may name private hosts)
+*.local.md
+.agents/
+.claude/
