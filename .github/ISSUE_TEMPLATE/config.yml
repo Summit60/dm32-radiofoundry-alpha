@@ -1,10 +1,17 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 Summit Radio Designs
 blank_issues_enabled: false
 contact_links:
-  - name: User manual
-    url: https://github.com/radiofoundry/radiofoundry/tree/main/docs/user
-    about: Installing, first boot, channels, DMR, FM and every setting.
-  - name: Developer docs
-    url: https://github.com/radiofoundry/radiofoundry/tree/main/docs/dev
-    about: Building, architecture, testing and contributing.
+  - name: Repeater database additions and corrections
+    url: https://summitradiodesigns.com/
+    about: Report a missing or incorrect repeater or submit an authorized regional CSV through the Summit contribution workflow.
+  - name: Summit alpha documentation
+    url: https://github.com/Summit60/dm32-radiofoundry-alpha/blob/main/alpha/README.md
+    about: Supported profiles, installation, mandatory backup, and testing status.
+  - name: Upstream RadioFoundry manual
+    url: https://radiofoundry.org/
+    about: Official RadioFoundry installation, channels, and settings.
+  - name: Report a security vulnerability privately
+    url: https://github.com/Summit60/dm32-radiofoundry-alpha/security/advisories/new
+    about: Never post security-sensitive information as a public issue.

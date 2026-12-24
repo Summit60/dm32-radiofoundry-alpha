@@ -18,6 +18,9 @@ export function planP25(model, doc) {
       doc.talkgroups.length > LIMITS.zoneChannels) fail("Supply sites and talkgroups for one zone.");
   if ((model.systems ?? []).some(s => s.name === doc.name) ||
       model.zones.some(z => z.name === doc.zone)) fail("System or zone name already exists. Choose new names or edit the existing entries.");
+  if (doc.wacn != null && doc.sysid != null && (model.systems ?? []).some(s =>
+      s.type === 3 && s.fields?.wacn === doc.wacn && s.fields?.sysid === doc.sysid))
+    fail("This WACN and system ID are already programmed. Use the existing system or edit it in the Codeplug Editor.");
   const system = newSystem(model, 3, doc.name);
   system.tx = false;
   Object.assign(system.fields, { wacn: doc.wacn ?? null, sysid: doc.sysid ?? null,

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Repeater database | Summit Radio</title><link rel="stylesheet" href="style.css?v=9"><script src="database.js?v=2" defer></script></head>
+<body><header class="site-header"><div class="wrap"><a class="brand" href="https://summitradiodesigns.com/"><img src="https://summitradiodesigns.com/media/summit-radio.jpg" alt="Summit Radio logo" onerror="this.hidden=true"><span><strong>SUMMIT <em>RADIO</em></strong><small>KE2GYH · BUILT FOR THE FIELD</small></span></a><nav aria-label="DM-32UV navigation"><a href="index.html">Installer</a><a class="active" href="database.html" aria-current="page">Repeater database</a><a href="build-log.html">Build log</a><a href="guide.html">User guide</a><a href="https://github.com/Summit60/dm32-radiofoundry-alpha" target="_blank" rel="noopener">GitHub</a></nav></div></header>
+<main class="wrap content-page">
+<p class="eyebrow">DM-32UV / NEARBY REPEATERS</p><h1>Help improve the database.</h1><p class="lead">Have better local repeater information? Send it to Summit for review. Approved changes are included in future regional database releases, not applied directly to radios.</p>
+<div class="db-layout"><aside class="db-options" aria-label="Contribution options">
+<button type="button" data-kind="add" aria-pressed="false"><strong>Add a repeater</strong><small>Submit one missing repeater.</small></button>
+<button type="button" data-kind="fix" aria-pressed="false"><strong>Report or correct a listing</strong><small>Find a listing and propose a change, flag a closure or report a duplicate.</small></button>
+<button type="button" data-kind="csv" aria-pressed="false"><strong>Upload a regional CSV</strong><small>Send your own or authorized regional data for conversion, including countries outside the US and Canada.</small></button>
+<button type="button" data-kind="coverage" aria-pressed="false"><strong>Request coverage</strong><small>Suggest an area, source, or missing mode.</small></button>
+</aside>
+<section class="db-workspace" aria-label="Contribution form">
+<div id="db-intro"><h2>What would you like to submit?</h2><p>Choose an option to begin.</p></div>
+<div id="region-context" class="info-panel" hidden><strong>Area selected in the installer</strong><p id="region-description"></p><label><input type="checkbox" id="include-region" checked> Include this selection with my report</label></div>
+<div id="db-connection" role="status" class="muted"></div>
+<form id="db-form" hidden novalidate>
+<h2 id="form-title"></h2>
+<div id="search-panel" hidden><label for="search-q">Find a listing</label><div class="search-line"><select id="search-by" aria-label="Search by"><option value="callsign">Callsign</option><option value="location">City / locality</option><option value="region">State / province</option><option value="rx">RX frequency (MHz)</option></select><input id="search-q" placeholder="e.g. WB2OOY" maxlength="40"><button type="button" id="search-button">Search</button></div><p id="search-status" role="status"></p><div id="search-results"></div><button type="button" class="secondary" id="manual-report">I can't find the listing</button></div>
+<div id="selected-listing" class="info-panel" hidden><strong id="selected-title"></strong><p id="selected-details"></p><button type="button" id="clear-listing" class="secondary">Choose a different listing</button></div>
+<div id="issue-panel" hidden><label for="issue">What is wrong?</label><select id="issue"><option value="incorrect">Incorrect settings or location</option><option value="closed">Closed / inactive</option><option value="duplicate">Duplicate listing</option><option value="missing_access">Missing tones / access details</option><option value="other">Other issue</option></select><label id="manual-ref-row" hidden>Listing reference (callsign, frequency, location)<input id="manual-reference" maxlength="120"></label></div>
+<div id="record-fields" hidden><h3>Repeater details</h3><p class="muted" id="record-hint"></p><div class="field-grid">
+<label>Callsign<input id="callsign" maxlength="20" placeholder="W1ABC"></label>
+<label>Mode<select id="mode"><option>FM</option><option>DMR</option><option>YSF</option><option>P25</option><option>NXDN</option></select></label>
+<label>Country<select id="country"><option value="US">United States</option><option value="CA">Canada</option></select></label>
+<label>State / province<input id="region" maxlength="80"></label><label>City / locality<input id="locality" maxlength="100"></label>
+<label>RX (output) MHz<input id="rx" type="number" step="0.000001" placeholder="146.940"></label><label>TX (input) MHz<input id="tx" type="number" step="0.000001" placeholder="146.340"></label>
+<label>Latitude<input id="lat" type="number" step="any" min="-90" max="90"></label><label>Longitude<input id="lon" type="number" step="any" min="-180" max="180"></label>
+</div><label>Access settings (tones, CC, TS, NAC, DG-ID or RAN)<input id="access" maxlength="300"></label><label>Operational notes<textarea id="notes" maxlength="500" rows="3"></textarea></label></div>
+<div id="csv-panel" hidden><label>Country / region / coverage area<input id="upload-location" maxlength="200" placeholder="Country, county, state, province or area"></label><label for="csv-file">Regional CSV file (UTF-8)</label><input id="csv-file" type="file" accept=".csv,text/csv"><p class="muted">Up to 128 KiB / 3,000 rows per submission. Larger data sets may be split into parts. Include headers; your existing column layout is fine. Summit will review and convert it.</p><p><a href="repeater-template.csv" download>Download optional CSV template</a></p><p id="file-status" role="status"></p></div>
+<label for="details" id="details-label">Description / proposed change</label><textarea id="details" rows="4" maxlength="1800" placeholder="What should be added or corrected?"></textarea>
+<label for="source">Source or verification note</label><textarea id="source" rows="3" maxlength="1000" placeholder="Official listing URL, your own verification, date observed, or source owner" required></textarea>
+<label for="permission">Source permission</label><select id="permission" required><option value="">Select one</option><option value="firsthand">My own observations / data I own</option><option value="authorized">I have permission to share and redistribute</option><option value="open">Openly licensed for redistribution</option><option value="unknown">Unknown / request review only</option></select><p class="muted">Do not upload restricted third-party databases. If permission is unknown, send a coverage request with a source reference instead.</p>
+<label for="email">Email for a reply (optional)</label><input id="email" type="email" maxlength="254">
+<label id="invite-row" hidden>Private alpha tester code<input id="invite" type="password" maxlength="256" autocomplete="off"></label>
+<div class="honeypot" aria-hidden="true"><label>Website<input id="website" tabindex="-1" autocomplete="off"></label></div>
+<label class="db-consent"><input id="consent" type="checkbox" required> I confirm the details are accurate to the best of my knowledge, and may be reviewed for inclusion in the repeater database. I understand nothing is published automatically.</label>
+<div class="actions"><button type="submit" id="send">Send for review</button><button type="button" class="secondary" id="save-draft">Save local draft</button></div>
+<p id="submit-status" role="status" aria-live="polite"></p>
+</form></section></div>
+<p class="muted">For installer crashes, general feedback, or support unrelated to the repeater database, <a href="https://summitradiodesigns.com/index.html#suggestions">use the Summit feedback form</a>.</p>
+</main><footer class="wrap site-footer"><span><strong>SUMMIT RADIO · KE2GYH</strong><br>Design. Experiment. Get outside.</span><div><a href="https://summitradiodesigns.com/index.html#suggestions">Suggestions &amp; feedback</a></div></footer></body></html>

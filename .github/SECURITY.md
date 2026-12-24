@@ -6,12 +6,12 @@
 ## Reporting a vulnerability
 
 Report vulnerabilities privately. In GitHub,
-under [the project's Security Advisories](https://github.com/RadioFoundry/RadioFoundry/security/advisories),
-click [**Report a vulnerability**](https://github.com/RadioFoundry/RadioFoundry/security/advisories/new).
+under [the project's Security Advisories](https://github.com/Summit60/dm32-radiofoundry-alpha/security/advisories),
+click [**Report a vulnerability**](https://github.com/Summit60/dm32-radiofoundry-alpha/security/advisories/new).
 Don't open a public issue or pull request about it.
 
 Include what is affected (the firmware, and on which radio; the flasher; the web tools; the site; CI), the version
-or commit, and how to reproduce the issue. Expect an answer within a week. We fix vulnerabilities in a release and
+or commit, and how to reproduce the issue. Summit reviews reports as available. Confirmed vulnerabilities may be addressed in a release and
 publish the advisory with it. The advisory credits you unless you'd rather not be named.
 
 ## In scope

@@ -1,0 +1,7 @@
+# Local queue and any secrets are private; never publish these files.
+.local-*
+.dev.vars
+.wrangler/
+*.sqlite
+*.sqlite-*
+wrangler.toml

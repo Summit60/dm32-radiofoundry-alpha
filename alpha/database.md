@@ -1,55 +1,24 @@
 <!-- SPDX-License-Identifier: MIT -->
 <!-- Copyright (c) 2026 Summit Radio Designs -->
+# Repeater database contributions
 
-# Repeater database submissions and updates
+The Summit database is intended for offline GPS-based repeater searches on the DM-32UV. No restricted third-party dataset, proprietary codec, radio backup or private submission queue is included in this repository.
 
-The live Summit Radio Designs feedback form sends a JSON bug or suggestion to a Cloudflare Worker and returns
-a reference ID. Its public JavaScript shows a message, email, honeypot and diagnostics. The visible form
-has no repeater lookup, file attachment, moderation status or database publishing workflow. The Worker source,
-account plan and storage bindings were not available to this inspection.
+## Report or contribute
 
-## Private alpha intake
+Use the [Summit Radio Designs website](https://summitradiodesigns.com/) to find the repeater contribution form, when deployed. Report a missing listing, incorrect information, duplicate, closure, or missing coverage. You can submit a regional UTF-8 CSV that you own or are explicitly permitted to redistribute, including a region outside the US and Canada. See [the optional CSV template](web/repeater-template.csv). Provide data provenance, license/permission, location, RX/TX frequencies, mode and access details. Do not attach a radio backup, codec, credentials or a restricted database to a GitHub issue.
 
-Use the existing suggestion form for individual requests. Put the request type at the beginning of the message.
-Include a source or verification note and a reply address if you want a response.
+Submissions remain pending for owner review. Acceptance means ready for manual conversion; it does not publish a radio database or change any radio. Approved content must pass conversion, format, duplicate, capacity and version checks before release. Geography in the compact database is approximate, and all settings require verification before use.
 
-- **Add repeater** — Country, subdivision, locality, callsign, RX and TX frequencies as heard/set by the
-  radio, mode, and known access tones or digital parameters. Include coordinates for nearby search and the
-  source or listing permission.
-- **Fix repeater** — Find the existing entry in the approved regional data by callsign, locality and
-  frequency. Include its listing ID if available, its current values and only the proposed corrections.
-- **Submit regional database** — Send the country, data source, record count, format, license/permission
-  and a description through the existing form. Arrange private transfer of the CSV after receiving a
-  response. Do not send a radio backup, firmware, or access keys.
+## Developer preview
 
-## Site implementation
+The local implementation includes the contribution page, searchable listing index, bounded CSV intake and authenticated review queue. Run the local preview with Node.js and Python:
 
-Add a dedicated **Repeater Database** page on summitradiodesigns.com. Reuse the feedback notifications
-and give every submission a separately stored ticket with a status. Search an index of published listings
-by callsign, region or frequency. Fix prepopulates the current record and records its stable ID and published
-version. Add opens a blank record after showing possible duplicates. Bulk upload accepts a documented CSV
-with explicit units, country, coordinates, RX/TX, mode, access parameters and redistribution terms.
-Preserve source provenance, validate rows and duplicates, and put files in private quarantine.
+```sh
+node alpha/backend/preview.mjs
+node --test alpha/backend/api.test.mjs alpha/web.test.mjs alpha/p25-plan.test.mjs
+```
 
-Use a private reviewer queue with accept, reject and request-changes actions. Show a before/after diff,
-flag listings changed since the proposal, and generate a new regional package only after approval.
-Validate format/capacity, identify package version and compatible firmware and publish a checksum with the
-approved package. Keep the previous approved regional package available for rollback. Firmware updates,
-codeplug imports and repeater DB updates are independent operations. Do not automatically serve any
-submitted file to a radio. A compatible file is not proof of redistribution rights.
+The local SQLite queue and reviewer token are ignored and must stay private. The preview supports only loopback access. The cloud prototype uses D1 with bounded requests and uploads, indexed lookups, idempotent submissions, explicit consent and reviewer authorization. The 128 KiB / 3,000-row CSV ceiling and daily submission caps are deliberate. The existing site feedback system is independent. Production setup, security review and data redistribution approval are required before opening the service.
 
-Cloudflare Workers Free and D1 Free are plausible for a small invite-only review queue. D1's free
-limits documented at review were 5 million rows read and 100,000 written per day, with 500 MB per database.
-Keep uploaded bytes in private object storage separately from the ticket row. Confirm R2 availability,
-billing setup and quotas in the Summit account. Start with a small per-file limit and rate limits; batch larger
-imports away from the request handler. The current feedback form can handle the manual intake even without
-the new storage bindings. No plan upgrade is established as necessary by this public review.
-
-- [Live Summit site](https://summitradiodesigns.com/)
-- [Live feedback script](https://summitradiodesigns.com/feedback.js)
-- [Workers quotas](https://developers.cloudflare.com/workers/platform/limits/)
-- [D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/)
-- [D1 limits](https://developers.cloudflare.com/d1/platform/limits/)
-
-Production forms, upload storage and the reviewer interface are deployment work. No live submissions
-were sent and the site was not changed.
+Never commit private data, reviewer credentials, production environment settings or generated firmware containing proprietary material. No paid service is required for the initial bounded prototype.

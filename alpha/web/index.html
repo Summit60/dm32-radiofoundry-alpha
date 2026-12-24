@@ -1,0 +1,76 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 Summit Radio Designs -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DM-32UV Alpha | Summit Radio Designs</title>
+<link rel="stylesheet" href="leaflet-local.css?v=2"><link rel="stylesheet" href="style.css?v=13">
+<script src="leaflet-local.js" defer></script><script src="region-geography.js" defer></script>
+<script src="region-map.js?v=8" defer></script><script src="repeater-data.local.js" defer></script>
+<script src="repeater-packer.js?v=8" defer></script><script src="radio-transport.js" defer></script>
+<script src="radio-loader.js" defer></script><script src="codeplug-bundle.js" defer></script>
+<script src="firmware/catalog.js" defer></script><script src="backup-verify.js?v=2" defer></script><script src="installer.js?v=8" defer></script><script src="wizard.js?v=15" defer></script>
+</head><body>
+<header class="site-header"><div class="wrap"><a class="brand" href="https://summitradiodesigns.com/"><img src="https://summitradiodesigns.com/media/summit-radio.jpg" alt="Summit Radio logo" onerror="this.hidden=true"><span><strong>SUMMIT <em>RADIO</em></strong><small>KE2GYH · BUILT FOR THE FIELD</small></span></a><nav aria-label="DM-32UV navigation"><a class="active" aria-current="page" href="index.html">Installer</a><a href="database.html">Repeater database</a><a href="build-log.html">Build log</a><a href="https://github.com/Summit60/dm32-radiofoundry-alpha" target="_blank" rel="noopener">GitHub</a><a href="guide.html">User guide</a><a href="https://summitradiodesigns.com/">Summit Radio ↗</a></nav></div></header><main class="wrap installer-main"><section class="hero" id="landing">
+<div class="hero-copy"><p class="eyebrow">DM-32UV / PRIVATE ALPHA</p><h1>RadioFoundry.<br>Built for the field.</h1>
+<p>Install Summit P25 and Repeater Search features, update your regional repeater database, or add your own P25 system directly from your browser.</p>
+<a class="cta" id="start-setup" href="#setup">Start setup <span aria-hidden="true">↗</span></a></div>
+<aside class="release-panel"><p class="eyebrow">CURRENT ALPHA</p><h2>DM-32UV</h2><dl><dt>RadioFoundry base reference</dt><dd>December 19, 2026 (ET)<br><a href="https://github.com/RadioFoundry/RadioFoundry/commit/ba948d3dbdb913c2df8ea6aee1910611db89c24a" target="_blank" rel="noopener">ba948d3d ↗</a></dd><dt>Summit alpha build</dt><dd>December 24, 2026</dd></dl><p>Chrome or Edge · USB programming cable · Backup required</p></aside>
+</section>
+<section id="setup" class="setup-page" hidden><div class="setup-top"><div><p class="eyebrow">DM-32UV / INSTALLER</p><h1>Set up your radio.</h1></div><a id="exit-setup" href="#home">Exit setup</a></div><p class="muted">Connect a DM-32UV using a reliable programming cable. The installer automatically checks the existing RadioFoundry firmware before writing.</p>
+<form id="wizard">
+<p id="step-label" class="eyebrow"></p>
+<fieldset data-step="action"><legend>What would you like to do?</legend>
+<label class="choice"><input type="radio" name="action" value="firmware" checked> <span><strong>Install or change firmware</strong><small>Full RadioFoundry with your chosen Summit features.</small></span></label>
+<label class="choice"><input type="radio" name="action" value="database"> <span><strong>Update repeater database only</strong><small>Keep the firmware and channels already on your radio.</small></span></label>
+<label class="choice"><input type="radio" name="action" value="channels"> <span><strong>Add a P25 system</strong><small>Append a receive-only system without deleting existing channels.</small></span></label></fieldset>
+<fieldset data-step="addons" hidden><legend>Which Summit features do you want?</legend>
+<label class="choice"><input type="radio" name="addons" value="p25"> <span><strong>P25 only</strong><small>RadioFoundry + P25 trunked monitoring.</small></span></label>
+<label class="choice"><input type="radio" name="addons" value="repeater"> <span><strong>Repeater Search only</strong><small>RadioFoundry + offline GPS-based Nearby Repeaters.</small></span></label>
+<label class="choice"><input type="radio" name="addons" value="both" checked> <span><strong>Both</strong><small>P25 trunked monitoring and Repeater Search.</small></span></label></fieldset>
+<fieldset data-step="repeaters" hidden><legend>Which repeaters should be loaded?</legend>
+<label for="area">Region</label><div class="actions"><select id="area"><option>Keep my existing database</option><option>United States</option><option>Canada</option><option selected>United States and Canada</option><option>Custom region</option></select><button type="button" id="start-draw" class="secondary">Draw boundary</button></div>
+<div id="filters"><p>Modes to include</p><div class="modes"><label><input type="checkbox" value="FM" checked> FM</label><label><input type="checkbox" value="DMR" checked> DMR</label><label><input type="checkbox" value="YSF" checked> YSF</label><label><input type="checkbox" value="P25" checked> P25</label><label><input type="checkbox" value="NXDN" checked> NXDN</label></div>
+<div id="custom"><div id="region-map" aria-label="Repeater region map"></div>
+<div class="map-note"><p><strong>Map for reference only.</strong> Repeater locations may be approximate. Large areas display a sample of map dots for clarity; select a smaller region to see more individual repeaters. The count and database installation still include all matching entries.</p><div class="map-legend" aria-label="Repeater mode colors"><span><i class="dot-fm"></i> FM</span><span><i class="dot-dmr"></i> DMR</span><span><i class="dot-ysf"></i> YSF</span><span><i class="dot-p25"></i> P25</span><span><i class="dot-nxdn"></i> NXDN</span></div><p id="region-dot-count" class="muted" aria-live="polite"></p></div><div id="draw-controls" class="actions" hidden><button type="button" id="region-undo" disabled>Undo point</button><button type="button" id="region-clear" class="secondary">Reset selection</button><button type="button" id="region-finish" disabled>Finish boundary</button></div><p id="region-status" role="status"></p></div>
+<div class="stats"><div><strong id="repeater-count" aria-live="polite">Calculating…</strong><p id="repeater-modes"></p></div><div><strong id="repeater-size"></strong><progress id="repeater-capacity" value="0" max="1" aria-label="Repeater database storage"></progress><p id="repeater-space"></p></div></div></div>
+<p id="repeater-error" role="alert"></p>
+<section id="listing-search" class="listing-search" aria-labelledby="listing-heading">
+<h3 id="listing-heading">Search repeaters in your selection</h3>
+<div class="listing-search-input"><label for="listing-query">Callsign or RX/TX frequency (MHz)</label><input id="listing-query" type="search" placeholder="e.g. WB2OOY or 443.100" maxlength="40" autocomplete="off"><button type="button" class="secondary" id="listing-browse">Browse all</button></div>
+<p id="listing-status" class="muted" role="status">Enter a callsign or frequency, or browse the selected listings.</p>
+<div id="listing-results" class="listing-results"></div><div id="listing-pages" class="actions" hidden><button id="listing-prev" type="button" class="secondary">Previous</button><button id="listing-next" type="button" class="secondary">Next</button></div>
+</section>
+<div class="contribution-strip"><div><strong>Missing or incorrect repeaters?</strong><p>Request coverage, submit a regional CSV, add a repeater, or report a correction. Your request is reviewed before it is added.</p></div><a id="map-contribute" class="cta secondary" href="database.html" target="_blank" rel="noopener">Report / contribute ↗</a></div>
+<div class="contribution-strip"><div><strong>Not in the US or Canada?</strong><p>Have a repeater database for your country or region? Send me a CSV you own or are authorized to share, and I’ll review it, convert it, and add compatible data to a future release.</p></div><a class="cta secondary" href="database.html#kind=csv" target="_blank" rel="noopener">Submit your regional DB</a></div></fieldset>
+<fieldset data-step="p25" hidden><legend>Do you already have P25 channels?</legend>
+<label class="choice" id="keep-channels"><input type="radio" name="channels" value="keep" checked> <span><strong>Keep my existing programming</strong><small>Install the firmware without changing channels or systems.</small></span></label>
+<label class="choice"><input type="radio" name="channels" value="append"> <span><strong>Add a new P25 system</strong><small>Keep your current channels and append a new zone. Receive-only; registration disabled.</small></span></label>
+<div id="p25-file-area" hidden><label for="p25-file">Upload your own P25 plan (.rnav or .json)</label><input id="p25-file" type="file" accept=".rnav,.json,application/json"><p id="p25-status" role="status"></p><a href="guide.html#p25-guide" target="_blank" rel="noopener">How to create a P25 plan ↗</a></div></fieldset>
+<fieldset data-step="review" hidden><legend>Ready to connect</legend><ul id="summary"></ul>
+<div class="safety-panel" id="backup-policy"><strong>Mandatory firmware backup</strong><p>Before flashing, the installer must save and verify a complete backup of your installed firmware, voice codec, calibration, channels and settings. Keep the ZIP private. Reading all radio memory can take many minutes.</p></div>
+<div class="safety-panel"><strong>Before connecting</strong><ul><li>Charge the radio and connect a reliable programming cable directly to the computer.</li><li>Close any other programming software. Leave the radio powered on normally.</li><li>Do not disconnect, press radio buttons, switch off the radio or close this page during writing or verification.</li></ul><p class="muted">This is a private alpha, not a validated replacement for your working radio. An incompatible build is refused before writing.</p>
+<label class="readiness"><input type="checkbox" id="ready"> My radio is charged and the cable is securely connected.</label></div>
+<button type="button" id="run" disabled>Connect radio &amp; install</button><p id="install-status" role="status" aria-live="polite"></p>
+<progress id="install-progress" hidden value="0" max="1"></progress>
+<div id="recovery-warning" class="safety-panel danger" hidden><strong>Do not power off the radio</strong><p>The firmware may be incomplete. Leave the radio connected and powered, keep your backup, and contact the maintainer before trying recovery.</p><a href="guide.html#recovery" target="_blank" rel="noopener">Recovery guidance ↗</a></div>
+<div id="confirm-panel" hidden><h3 id="confirm-title">Confirm changes</h3><p id="confirm-text"></p><div id="backup-actions" hidden><p>Save and verify the backup before continuing. The installer will not write until the saved file matches the original backup. Keep the file private; it may contain radio identity, calibration and the proprietary codec.</p><p id="backup-size" class="muted"></p><div class="actions"><button type="button" id="save-backup">Save and verify backup</button><button type="button" id="download-backup" class="secondary">Download instead</button></div><div id="verify-file-row" hidden><label for="verify-backup">Select your saved backup file to verify it</label><input id="verify-backup" type="file"></div><p id="backup-status" role="status" aria-live="polite"></p></div><div class="actions"><button type="button" id="confirm-yes">Continue</button><button type="button" id="confirm-no" class="secondary">Cancel</button></div></div>
+</fieldset>
+<p id="wizard-error" role="alert"></p><div class="actions"><button type="button" id="back" class="secondary" hidden>Back</button><button type="submit" id="next">Continue</button></div>
+</form></section>
+
+<dialog id="repeater-detail-dialog" class="repeater-detail-dialog" aria-labelledby="repeater-detail-title">
+<button type="button" id="repeater-detail-close" class="support-close secondary" aria-label="Close repeater details">&times;</button>
+<h2 id="repeater-detail-title"></h2><p id="repeater-detail-subtitle" class="muted"></p><dl id="repeater-detail-fields" class="repeater-detail-fields"></dl>
+<section id="repeater-detail-groups" hidden><h3>DMR talkgroup mappings</h3><div id="repeater-detail-group-list"></div></section>
+<h3>Operational notes</h3><p id="repeater-detail-notes" class="detail-notes"></p><p class="muted detail-disclaimer">These are the stored database values, not live verification. Locations may be approximate. Unknown settings are marked explicitly.</p>
+<div class="actions"><button type="button" class="secondary" id="repeater-detail-map">Show on map</button><a id="repeater-detail-report" class="cta secondary" target="_blank" rel="noopener">Listing wrong?</a></div>
+</dialog>
+<dialog id="support-dialog" class="support-dialog" aria-labelledby="support-title" aria-describedby="support-copy" data-support-url="https://buymeacoffee.com/summitradiodesigns" data-support-active="true">
+<button type="button" id="support-close" class="support-close secondary" aria-label="Close without installing">&times;</button>
+<div class="coffee-icon" aria-hidden="true">&#9749;</div>
+<h2 id="support-title">Keep the developer and his AI fed.</h2>
+<div id="support-copy"><p>This project runs on coffee, questionable amounts of free time, and an alarming number of AI tokens.</p><p>Everything stays free. If you want to help fund hardware testing or prevent my AI from running out of brain cells halfway through a firmware build, consider buying me a coffee.</p></div>
+<div class="support-actions"><a id="support-coffee" class="cta" target="_blank" rel="noopener noreferrer" hidden>Buy me a coffee</a><span id="support-pending" class="muted">Support link coming soon.</span><button type="button" id="support-continue" class="secondary" autofocus>No thanks &mdash; continue</button></div>
+<p class="support-thanks">That's fine! Thanks for using my stuff. 73, KE2GYH.</p>
+</dialog>
+</main><footer class="wrap site-footer"><span><strong>SUMMIT RADIO · KE2GYH</strong><br>Design. Experiment. Get outside.</span><div><a href="https://github.com/Summit60/dm32-radiofoundry-alpha/issues/new/choose" target="_blank" rel="noopener">Report a bug</a> <a href="https://summitradiodesigns.com/index.html#suggestions">Suggestions &amp; feedback</a> <a href="https://radiofoundry.org/">RadioFoundry ↗</a></div></footer></body></html>

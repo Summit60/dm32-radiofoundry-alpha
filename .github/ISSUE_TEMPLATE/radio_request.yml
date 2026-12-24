@@ -1,54 +1,42 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
-name: New radio
-description: Ask for a radio, or share what you know about one.
-labels: ["new radio"]
+# Copyright (c) 2026 Summit Radio Designs
+name: Radio smoke test
+description: Share a controlled bench-test result for the DM-32UV alpha.
 body:
   - type: markdown
     attributes:
       value: |
-        **Your radio may already be supported, planned, or requested.** Please check first:
-
-        - Planned radios: The **[All Radios](https://radiofoundry.org/radios/#:~:text=All%20Radios)** list on the RadioFoundry website.
-        - [Existing requests](https://github.com/radiofoundry/radiofoundry/issues?q=is%3Aissue+label%3A%22new+radio%22+is%3Aopen). If your radio is there, add a 👍 to that issue
-
-        Please share only facts and your own photos: no firmware, code, or disassembly ([why](https://github.com/radiofoundry/radiofoundry/blob/main/docs/CLEANROOM.md)).
-  - type: input
-    id: radio
+        This alpha is experimental. Use a bench radio with a verified backup and do not use it for safety-of-life communications. Do not post backups, codec files, keys, memory dumps, or private data.
+  - type: dropdown
+    id: profile
     attributes:
-      label: Radio
-      description: Write the brand & model. If you know of other names for the radio, include those too.
-      placeholder: TYT MD-UV380, Retevis RT3S
+      label: Firmware selection and profile
+      options: [P25 Full, Repeater Search Full, Both Full, P25 v7, Repeater Search v7, Both v7]
     validations:
       required: true
   - type: input
-    id: fcc
+    id: version
     attributes:
-      label: FCC ID
-      description: On the label under the battery. Other IDs (IC, CE, SRRC) are welcome too.
-  - type: textarea
-    id: hardware
-    attributes:
-      label: What's inside?
-      description: Fill in what you know, and where it's from (label, photo, FCC filing, manual). Blanks are OK.
-      value: |
-        - Processor:
-        - DMR chip:
-        - RF chip:
-        - Display (size, color/mono, resolution):
-        - Flash:
-        - GPS:
-        - Bluetooth:
-        - How do you update the firmware? (USB, cable, bootloader keys):
-  - type: textarea
-    id: photos
-    attributes:
-      label: Board photos
-      description: Your own photos of the boards, with chip markings readable. Drag them in.
+      label: Build revision or SHA-256
+    validations:
+      required: true
   - type: checkboxes
-    id: offer
+    id: checks
     attributes:
-      label: Can you help?
+      label: Completed checks (only select actual passes)
       options:
-        - label: I own this radio and can test builds on it.
-        - label: I can lend or donate a unit to a developer.
+        - label: Complete backup saved and verified
+        - label: Firmware written and verified, then radio restarted
+        - label: Existing channels and calibration retained
+        - label: Ordinary FM/DMR receive operation verified
+        - label: P25 receive-only plan and monitoring verified (if selected)
+        - label: Repeater Search database, GPS and channel save verified (if selected)
+        - label: Recovery procedure successfully bench tested
+  - type: textarea
+    id: results
+    attributes:
+      label: Results and any failures
+      description: Note skipped checks, symptoms, radio profile and browser. Do not infer a pass.
+    validations:
+      required: true

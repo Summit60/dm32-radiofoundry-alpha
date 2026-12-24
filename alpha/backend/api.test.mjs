@@ -1,0 +1,50 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {randomUUID,webcrypto} from 'node:crypto';
+import {localD1} from './d1-local.mjs';
+import {handle} from './api.mjs';
+if(!globalThis.crypto)globalThis.crypto=webcrypto;
+
+test('approval-only repeater contribution lifecycle',async()=>{
+ const DB=localD1(),token='test-review-secret',invite='test-invite';
+ const env={DB,REVIEW_TOKEN:token,RATE_SECRET:'test-rate-secret-123456789',REQUIRE_INVITE:'true',INTAKE_TOKEN:invite,ALLOWED_ORIGINS:'http://127.0.0.1:8788'};
+ const entry={callsign:'TEST123',country:'US',region:'New York',locality:'Watertown',rx_hz:443100000,tx_hz:448100000,mode:'FM',lat:44,lon:-76,access:'100 Hz',notes:''};
+ const base={invite,consent:true,source:'Synthetic test only',permission:'firsthand',email:'',details:'Test contribution'};
+ const packet=(kind,extra={})=>({...base,requestId:randomUUID(),kind,...extra});
+ const request=(path,body,auth=false,ip='192.0.2.1',origin='http://127.0.0.1:8788')=>handle(new Request('http://127.0.0.1:8788'+path,{method:body?'POST':'GET',headers:{origin,'CF-Connecting-IP':ip,...(body?{'content-type':'application/json'}:{}),...(auth?{authorization:'Bearer '+token}:{})},...(body?{body:JSON.stringify(body)}:{})}),env);
+ const json=async(path,body,auth=false,status=200,ip)=>{const r=await request(path,body,auth,ip);const data=await r.json();assert.equal(r.status,status,JSON.stringify(data));return data};
+ try{
+ await DB.prepare('INSERT INTO approved_listings VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').bind('listing-1','v1',entry.callsign,entry.callsign,'WATERTOWN','NEW YORK',entry.country,entry.region,entry.locality,entry.rx_hz,entry.tx_hz,entry.mode,entry.lat,entry.lon,entry.access,entry.notes,'Test').run();
+ assert.equal((await json('/api/repeaters/search?by=callsign&q=TES')).results[0].id,'listing-1');
+ assert.equal((await json('/api/repeaters/search?by=region&q=New%20York')).results.length,1);
+ assert.equal((await json('/api/repeaters/search?by=rx&q=443.1')).results.length,1);
+ await json('/api/repeaters/search?q=T',undefined,false,400);
+ await json('/api/submissions',packet('add',{invite:'bad',record:entry}),false,401);
+ assert.equal((await request('/api/config',null,false,'192.0.2.1','https://bad.example')).status,403);
+ const addition=packet('add',{record:{...entry,callsign:'TEST456'}});
+ const added=await json('/api/submissions',addition,false,201);
+ assert.equal((await json('/api/submissions',addition,false,201)).id,added.id);
+ const fix=packet('fix',{issue:'incorrect',listingId:'listing-1',listingVersion:'v1',record:{...entry,access:'123 Hz'}});
+ const fixed=await json('/api/submissions',fix,false,201);
+ await json('/api/submissions',packet('fix',{...fix,requestId:randomUUID(),listingVersion:'old'}),false,409);
+ const csv='callsign,notes\r\nTEST123,"hello, world"\r\n';
+ const upload=await json('/api/submissions',packet('csv',{location:'Test region',file:{name:'test.csv',text:csv}}),false,201);
+ await json('/api/submissions',packet('csv',{permission:'unknown',location:'Test',file:{name:'test.csv',text:csv}}),false,400);
+ await json('/api/submissions',packet('csv',{location:'Test',file:{name:'test.csv',text:'a,b\nc'}}),false,400);
+ const coverage=await json('/api/submissions',packet('coverage',{area:{area:'custom',modes:['FM'],points:[[44,-76],[45,-76],[45,-75]],snapshot:'2026-12-24'}}),false,201);
+ await json('/api/review/tickets',undefined,false,401);
+ assert.equal((await json('/api/review/tickets',undefined,true)).tickets.length,4);
+ const get=id=>'/api/review/tickets/'+id;
+ const f=await json(get(fixed.id),undefined,true);assert.deepEqual(f.payload.changes,{access:'123 Hz'});assert.equal(f.before.access,'100 Hz');
+ const c=await json(get(coverage.id),undefined,true);assert.equal(c.payload.area.points.length,3);
+ assert.equal((await request(get(upload.id)+'/csv')).status,401);
+ assert.equal(await (await request(get(upload.id)+'/csv',undefined,true)).text(),csv);
+ assert.equal((await json(get(fixed.id)+'/decision',{state:'accepted',note:'Ready for conversion'},true)).published,false);
+ assert.equal((await json('/api/repeaters/search?q=TEST123')).results[0].access,'100 Hz');
+ await json(get(fixed.id)+'/decision',{state:'rejected',note:'duplicate'},true,409);
+ assert.equal((await json(get(coverage.id)+'/decision',{state:'changes_requested',note:'More detail please'},true)).state,'changes_requested');
+ assert.equal((await json(get(fixed.id),undefined,true)).events.length,1);
+ for(let i=0;i<4;i++)await json('/api/submissions',packet('coverage'),false,201);
+ await json('/api/submissions',packet('coverage'),false,429);
+ }finally{DB.close()}
+});
