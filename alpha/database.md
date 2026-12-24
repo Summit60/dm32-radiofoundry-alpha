@@ -4,6 +4,12 @@
 
 The Summit database is intended for offline GPS-based repeater searches on the DM-32UV. No restricted third-party dataset, proprietary codec, radio backup or private submission queue is included in this repository.
 
+## Data sources and accuracy
+
+The repeater database was compiled using AI-assisted research and scraping of publicly available sources where their terms of service permitted it. Some listings may be outdated, incomplete, or inaccurate. Verify frequencies, access settings, and operating status locally before use, and report any corrections.
+
+Only material whose reuse and redistribution are permitted should be included in a public release.
+
 ## Report or contribute
 
 Use the [Summit Radio Designs website](https://summitradiodesigns.com/) to find the repeater contribution form, when deployed. Report a missing listing, incorrect information, duplicate, closure, or missing coverage. You can submit a regional UTF-8 CSV that you own or are explicitly permitted to redistribute, including a region outside the US and Canada. See [the optional CSV template](web/repeater-template.csv). Provide data provenance, license/permission, location, RX/TX frequencies, mode and access details. Do not attach a radio backup, codec, credentials or a restricted database to a GitHub issue.
