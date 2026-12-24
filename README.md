@@ -2,6 +2,7 @@
 
 **Unofficial, experimental RadioFoundry-based firmware for the Baofeng DM-32UV.** Summit Radio Designs adds optional P25 trunked-monitoring changes and offline Nearby Repeater Search to a full RadioFoundry foundation. This is not an official RadioFoundry release or factory firmware.
 
+- [Browser installer — public alpha preview](https://dm32.summitradiodesigns.com/) (radio writes disabled pending smoke tests)
 - [What changed compared to upstream and factory firmware](alpha/CHANGELOG.md)
 - [Builds, installation, backups and testing](alpha/README.md)
 - [P25 plans and channel sets](alpha/channels.md)
