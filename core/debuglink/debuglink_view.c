@@ -824,6 +824,7 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
 	case DL_VIEW_P25:
 		debuglink_view_p25(v, t);
 		break;
+#if CONFIG_DIAG
 	case DL_VIEW_P25_RX_DIAG:
 		debuglink_view_p25_rx_diag(t);
 		break;
@@ -836,6 +837,7 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
 	case DL_VIEW_P25_TRUNK:
 		debuglink_view_p25_trunk(t);
 		break;
+#endif
 	case DL_VIEW_POWER:
 		power_section(v, t);
 		break;

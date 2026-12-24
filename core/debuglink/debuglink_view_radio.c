@@ -323,7 +323,7 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 {
 	switch (op) {
 	case DL_OP_P25_DSP:
-#if CONFIG_AIR_RX_ADAPT && CONFIG_P25_TRUNK
+#if CONFIG_DIAG && CONFIG_AIR_RX_ADAPT && CONFIG_P25_TRUNK
 		if (len == 3 && a[0] == 0xA8 && a[1] == 0x48 && a[2] <= 2)
 			return radio_p25_rate_arm(a[2]) ? DL_ST_OK : DL_ST_REFUSED;
 		if (len == 12 || len == 14 || len == 16)

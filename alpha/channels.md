@@ -11,7 +11,7 @@
    DM-32UV bands. The importer allows 136–174 MHz and 400–480 MHz.
 3. Copy the selected values and prompt below into GPT. Keep your complete radio backup, IDs unrelated to
    the channel list, credentials, and keys on your own computer.
-4. Compare the generated file against your source. Run the editor from this repository using
+4. Compare the generated file against your source. Run the editor from this repository under Linux or WSL using
    `python -m pip install -r site/requirements.txt` and `python site/build.py --serve`. Open its Codeplug Editor
    in Chrome or Edge.
 5. Read the **target radio** and save that backup. Open the `.rnav` file, confirm the append preview, and

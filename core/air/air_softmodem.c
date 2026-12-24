@@ -524,6 +524,7 @@ volatile uint8_t air_softmodem_adapt_off;
 volatile uint16_t air_softmodem_eq_experiment;
 volatile uint8_t air_softmodem_eq_profile;
 
+#if CONFIG_DIAG
 #define TRACE_FAST_SLOTS 4u
 #if defined(__csky__) && !CONFIG_NEARBY
 #define TRACE_EXTRA_SLOTS 18u // TEST56: use modem SRAM released by the nearby feature
@@ -741,6 +742,8 @@ size_t air_trace_read(uint8_t *out, size_t cap)
 	}
 	return used;
 }
+
+#endif // CONFIG_DIAG
 
 static air_softmodem_adapt_view_t adapt_view;
 

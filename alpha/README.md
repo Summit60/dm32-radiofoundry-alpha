@@ -56,6 +56,8 @@ only for a deliberate firmware write after the backup and profile checks below.
 5. Reboot, confirm both the codeplug and expected behavior, and record the build hash and profile, selected
    modes, region and symptoms. Exercise recovery once on a bench unit before inviting external testers.
 
+Alpha builds compile without the lab sample/PCM capture, voice timeline, leased DSP controls, UART rate probes or diagnostic menu. The serial link remains available for normal programming and database updates.
+
 Current status is a private staging build. The six images still need radio smoke tests, a browser installer, and an approved repeater data package. The
 [site and database review](database.md) describes how to run the moderation workflow.
 

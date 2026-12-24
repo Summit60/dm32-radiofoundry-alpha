@@ -241,7 +241,7 @@ static size_t cmd_version(uint8_t *out, size_t cap)
 #if CONFIG_NEARBY
 	dl_text(&t, "nearby_search=11\n");
 #endif
-#if CONFIG_P25_TRUNK
+#if CONFIG_DIAG && CONFIG_P25_TRUNK
 	dl_text(&t, "p25_rx_timing=12\n");
 #if CONFIG_AIR_RX_ADAPT
 	dl_text(&t, "p25_dsp=6\n");
@@ -931,7 +931,7 @@ static size_t serve(uint8_t cmd, const uint8_t *req, uint16_t len, uint8_t *out,
 	case DL_CMD_NEARBY:
 		return debuglink_cmd_nearby(req, len, out, cap);
 #endif
-#if CONFIG_AIR_RX_ADAPT && CONFIG_P25_TRUNK
+#if CONFIG_DIAG && CONFIG_AIR_RX_ADAPT && CONFIG_P25_TRUNK
 	case 0x2B: // RX-only P25 trace: mode 10 records live Phase I speaker PCM
 		if (len != 1 || req[0] > 10) return status_only(out, DL_ST_BAD_ARG);
 		if (req[0] && !hostlink_view.ch.rx_only) return status_only(out, DL_ST_REFUSED);
@@ -975,7 +975,7 @@ static size_t handle(uint8_t cmd, const uint8_t *req, uint16_t len, uint8_t *out
 	uint32_t frame_ms = hal_millis();
 
 	hostlink_side_frame(frame_ms);
-#if defined(__csky__) && CONFIG_P25_TRUNK && CONFIG_AIR_RX_ADAPT
+#if CONFIG_DIAG && defined(__csky__) && CONFIG_P25_TRUNK && CONFIG_AIR_RX_ADAPT
 	hrc_host_uart_baud_keepalive();
 	// Wired host only. An echo probe measures error-free throughput without flash writes.
 	if (cmd == 0x2Cu) {

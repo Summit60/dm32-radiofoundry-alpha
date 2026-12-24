@@ -10,7 +10,7 @@ enum p25_timing_event {
     P25_TIME_VALID_FRAME, P25_TIME_METADATA, P25_TIME_SUBMIT, P25_TIME_QUEUE,
     P25_TIME_PCM, P25_TIME_SPEAKER, P25_TIME_GAP, P25_TIME_END, P25_TIME_COUNT
 };
-#if defined(__csky__) && CONFIG_P25_TRUNK && CONFIG_AIR_RX_ADAPT
+#if CONFIG_DIAG && defined(__csky__) && CONFIG_P25_TRUNK && CONFIG_AIR_RX_ADAPT
 #define P25_TIMELINE 1
 typedef struct {
     uint32_t seq, hz, tg, source;

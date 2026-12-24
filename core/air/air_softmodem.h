@@ -120,6 +120,7 @@ extern volatile uint16_t air_softmodem_eq_experiment;
 extern volatile uint8_t air_softmodem_eq_profile;
 #define AIR_RX_EQ_PROFILE_COUNT 7u
 // Passive diagnostic mirror. A bounded single-producer queue; failed enqueues never block reception.
+#if CONFIG_DIAG
 void air_trace_start(uint8_t mode);
 void air_trace_stop(void);
 void air_trace_frequency(uint32_t hz);
@@ -127,6 +128,21 @@ void air_trace_raw(const int16_t *samples, uint16_t n, uint32_t us, bool gap, ui
 void air_trace_symbols(const air_chunk_t *chunk);
 void air_trace_speaker(const int16_t *samples, uint16_t n, uint32_t ms, uint32_t call);
 size_t air_trace_read(uint8_t *out, size_t cap);
+#else
+static inline void air_trace_start(uint8_t mode) { (void)mode; }
+static inline void air_trace_stop(void) {}
+static inline void air_trace_frequency(uint32_t hz) { (void)hz; }
+static inline void air_trace_raw(const int16_t *samples, uint16_t n, uint32_t us, bool gap, uint32_t rate_hz)
+{
+    (void)samples; (void)n; (void)us; (void)gap; (void)rate_hz;
+}
+static inline void air_trace_symbols(const air_chunk_t *chunk) { (void)chunk; }
+static inline void air_trace_speaker(const int16_t *samples, uint16_t n, uint32_t ms, uint32_t call)
+{
+    (void)samples; (void)n; (void)ms; (void)call;
+}
+static inline size_t air_trace_read(uint8_t *out, size_t cap) { (void)out; (void)cap; return 0; }
+#endif
 // Extended P25 RX experiment word. All fields are optional and reset on lease expiry.
 #define AIR_EXP_CONFIG	0x8000u
 #define AIR_EXP_SYNC_MASK	0x0003u
