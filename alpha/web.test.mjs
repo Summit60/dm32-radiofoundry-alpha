@@ -137,3 +137,10 @@ test("repeater detail decoder preserves stored frequencies, mode, access fields 
     })()`);
     assert.ok(!('failed' in result),JSON.stringify(result));assert.ok(result.checked>15000);assert.ok(result.groupRows>0&&result.groupEntries>0);
 });
+
+
+test("firmware migration uses hardware and backup guards, not old-image allowlists",()=>{
+ const src=fs.readFileSync(path.join(dir,"installer.js"),"utf8");
+ assert.doesNotMatch(src,/knownFull|scanMatches|Installed Full profile not recognized/);
+ for(const required of ["assert(board(info)","stub.configured&&stub.v6?.board===profile.id","Unexpected radio flash chip","prog.length===0x100000","data.length===0x1000000","BackupVerification.requireSaved","stub.verify(\"progmem\",prog.slice(0,START)","stub.verify(\"progmem\",prog.slice(END)"])assert.ok(src.includes(required),required);
+});
