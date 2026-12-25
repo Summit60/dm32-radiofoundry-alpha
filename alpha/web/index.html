@@ -16,7 +16,7 @@
 <a class="cta" id="start-setup" href="#setup">Start setup <span aria-hidden="true">↗</span></a></div>
 <aside class="release-panel"><p class="eyebrow">CURRENT ALPHA</p><h2>DM-32UV</h2><dl><dt>RadioFoundry base reference</dt><dd>December 19, 2026 (ET)<br><a href="https://github.com/RadioFoundry/RadioFoundry/commit/ba948d3dbdb913c2df8ea6aee1910611db89c24a" target="_blank" rel="noopener">ba948d3d ↗</a></dd><dt>Summit alpha build</dt><dd>December 24, 2026</dd></dl><p>Chrome or Edge · USB programming cable · Backup required</p></aside>
 </section>
-<section id="setup" class="setup-page" hidden><div class="setup-top"><div><p class="eyebrow">DM-32UV / INSTALLER</p><h1>Set up your radio.</h1></div><a id="exit-setup" href="#home">Exit setup</a></div><p class="muted">Connect a DM-32UV using a reliable programming cable. The installer automatically checks the existing RadioFoundry firmware before writing.</p>
+<section id="setup" class="setup-page" hidden><div class="setup-top"><div><p class="eyebrow">DM-32UV / INSTALLER</p><h1>Set up your radio.</h1></div><a id="exit-setup" href="#home">Exit setup</a></div><p class="muted">Connect a DM-32UV using a reliable programming cable. The installer identifies your DM-32UV and verifies the radio hardware before writing. An existing RadioFoundry installation is required.</p>
 <form id="wizard">
 <p id="step-label" class="eyebrow"></p>
 <fieldset data-step="action"><legend>What would you like to do?</legend>
@@ -48,7 +48,7 @@
 <div id="p25-file-area" hidden><label for="p25-file">Upload your own P25 plan (.rnav or .json)</label><input id="p25-file" type="file" accept=".rnav,.json,application/json"><p id="p25-status" role="status"></p><a href="guide.html#p25-guide" target="_blank" rel="noopener">How to create a P25 plan ↗</a></div></fieldset>
 <fieldset data-step="review" hidden><legend>Ready to connect</legend><ul id="summary"></ul>
 <div class="safety-panel" id="backup-policy"><strong>Mandatory firmware backup</strong><p>Before flashing, the installer must save and verify a complete backup of your installed firmware, voice codec, calibration, channels and settings. Keep the ZIP private. Reading all radio memory can take many minutes.</p></div>
-<div class="safety-panel"><strong>Before connecting</strong><ul><li>Charge the radio and connect a reliable programming cable directly to the computer.</li><li>Close any other programming software. Leave the radio powered on normally.</li><li>Do not disconnect, press radio buttons, switch off the radio or close this page during writing or verification.</li></ul><p class="muted">This is a private alpha, not a validated replacement for your working radio. An incompatible build is refused before writing.</p>
+<div class="safety-panel"><strong>Before connecting</strong><ul><li>Charge the radio and connect a reliable programming cable directly to the computer.</li><li>Close any other programming software. Leave the radio powered on normally.</li><li>Do not disconnect, press radio buttons, switch off the radio or close this page during writing or verification.</li></ul><p class="muted">This is a private alpha, not a validated replacement for your working radio. An incompatible radio is refused before writing.</p>
 <label class="readiness"><input type="checkbox" id="ready"> My radio is charged and the cable is securely connected.</label></div>
 <button type="button" id="run" disabled>Connect radio &amp; install</button><p id="install-status" role="status" aria-live="polite"></p>
 <progress id="install-progress" hidden value="0" max="1"></progress>
