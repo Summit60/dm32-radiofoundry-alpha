@@ -6,7 +6,7 @@ const labels={p25:"P25",repeater:"Repeater Search",both:"P25 and Repeater Search
 const action=()=>form.elements.action.value,mode=()=>form.elements.addons.value;
 const channels=()=>form.elements.channels.value;
 const area=()=>["keep","us","ca","both","custom"][get("area").selectedIndex];
-const modes=()=>[...get("filters").querySelectorAll("input:checked")].map(x=>x.value.toLowerCase());
+const modes=()=>[...get("filters").querySelectorAll(".modes input:checked")].map(x=>x.value.toLowerCase());
 const pack=createRepeaterPacker();
 let position=0,selection=null,packTimer,planDoc=null,installing=false,completed=false,blocked=false,fileToken=0;
 function route(){
@@ -282,7 +282,7 @@ async function runInstall(){
             authorize:({info,current,plan,action:op,mode:choice,region})=>ask("Confirm radio and changes",
                 "Detected "+info.board+" · "+(info.git||"unknown revision")+"\n"+
                 "Voice codec: "+(info.codec||"not reported")+"\n"+
-                (op==="firmware"?"Install RadioFoundry Full + "+labels[choice]+". A full backup and installed-profile check will follow.\n":"Firmware will not be changed.\n")+
+                (op==="firmware"?"Install RadioFoundry Full + "+labels[choice]+". A full backup and hardware compatibility check will follow.\n":"Firmware will not be changed.\n")+
                 (region?"Replace Nearby database: "+(current?current.count.toLocaleString()+" existing entries → ":"")+region.count.toLocaleString()+" entries, "+(region.payload.length/1024).toFixed(2)+" / "+((current?.capacity||region.capacity)/1024).toFixed(2)+" KiB.\n":"Keep existing repeater database.\n")+
                 (plan?"Append "+plan.added+" receive-only channels to "+plan.before+" existing channels in new zone "+plan.zone+".":"Keep all existing channels.")),
             saveBackup:(bytes,name)=>ask("Required backup","The installer has read your radio. Save the backup and verify the saved file. No firmware or channel writes are permitted before verification. Nothing is uploaded.",bytes,name)});
