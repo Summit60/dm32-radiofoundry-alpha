@@ -12,14 +12,6 @@ const AlphaRadio = (() => {
     const board=info=>["dm32","dm-32","dm-32uv"].includes(String(info.board).toLowerCase());
     const features=info=>new Set(String(info.features||"").split(","));
     const codecReady=info=>!!info.codec&&!["absent","none","unknown","missing"].includes(String(info.codec).toLowerCase());
-    const norm=s=>String(s??"").split(",").filter(Boolean).sort().join(",");
-    const scanMatches=info=>{
-        const s=RADIO_LOADER.fullScan;
-        return !info.nearby_search && info.git===s.source_id && info.preset===s.preset &&
-            String(info.start||"").toLowerCase()===s.start_language &&
-            typeof info.off==="string" && norm(info.off)===norm(s.reported_off) &&
-            norm(info.features)===norm(s.reported_features);
-    };
     async function inventory(link){
         const b=await link.request(CMD,Uint8Array.of(0));
         assert(b.length===13 && b[0]===4,"This radio does not support the compact Nearby database protocol.");
@@ -90,11 +82,6 @@ const AlphaRadio = (() => {
             return bytes;
         }finally{delete window.SUMMIT_IMAGE;script.remove()}
     }
-    async function knownFull(prog,info){
-        const known=[...RADIO_LOADER.knownFull,...(FIRMWARE_CATALOG.previousFull||[]),...Object.values(FIRMWARE_CATALOG.images).map(v=>({length:v.length,sha:v.sha256}))];
-        for(const old of known)if(await sha256(prog.slice(START,START+old.length))===old.sha)return true;
-        return scanMatches(info);
-    }
     const cp=CPModules["codeplug/model.js"], p25=CPModules["codeplug/summit_p25.js"];
     const { CpsSerial, writeRanges, VFOS }=CPModules["codeplug/transport.js"];
     const radios=[{codeplug:{names:["dm32","DM-32","DM-32UV"],base:0x700000,end:0xf00000}}];
@@ -146,7 +133,7 @@ const AlphaRadio = (() => {
                 const id=await stub.checkId("q128");
                 assert(id.endsWith("4018")||id==="852018","Unexpected radio flash chip.");
                 const prog=await stub.dump("progmem",0,0x100000,{progress:(a,b)=>progress("Reading installed firmware",a,b)});
-                assert(prog.length===0x100000 && await knownFull(prog,info),"Installed Full profile not recognized. No firmware written. Ask the maintainer for the matching build.");
+                assert(prog.length===0x100000,"Incomplete program memory read. No firmware written.");
                 const data=await stub.dump("q128",0,0x1000000,{progress:(a,b)=>progress("Backing up radio data",a,b)});
                 assert(data.length===0x1000000,"Incomplete radio backup.");
                 if(region)assert(safeBanks(data),"Unrecognized data in reserved repeater banks. Nothing written.");
@@ -212,5 +199,5 @@ const AlphaRadio = (() => {
                 (channelsStarted?"Channel write started; read the radio before retrying. ":"")+e.message);
         }finally{if(stream)await stream.close().catch(()=>{})}
     }
-    return {run,inventory,upload,regionCheck,safeBanks,scanMatches,codecReady};
+    return {run,inventory,upload,regionCheck,safeBanks,codecReady};
 })();
