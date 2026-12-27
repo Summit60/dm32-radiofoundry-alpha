@@ -7,7 +7,7 @@ CREATE TABLE IF NOT EXISTS approved_listings (
  callsign_key TEXT NOT NULL,
  location_key TEXT NOT NULL,
  region_key TEXT NOT NULL,
- country TEXT NOT NULL CHECK(country IN ('US','CA')),
+ country TEXT NOT NULL CHECK(length(country) BETWEEN 1 AND 80),
  region TEXT NOT NULL,
  locality TEXT NOT NULL,
  rx_hz INTEGER NOT NULL,
@@ -23,6 +23,7 @@ CREATE INDEX IF NOT EXISTS listings_callsign ON approved_listings(callsign_key,i
 CREATE INDEX IF NOT EXISTS listings_location ON approved_listings(location_key,id);
 CREATE INDEX IF NOT EXISTS listings_region ON approved_listings(region_key,id);
 CREATE INDEX IF NOT EXISTS listings_frequency ON approved_listings(rx_hz,id);
+CREATE INDEX IF NOT EXISTS listings_geo ON approved_listings(lat,lon);
 CREATE TABLE IF NOT EXISTS tickets (
  id TEXT PRIMARY KEY,
  request_id TEXT UNIQUE NOT NULL,
@@ -70,3 +71,4 @@ CREATE TRIGGER IF NOT EXISTS attachment_ceiling BEFORE INSERT ON attachments
 WHEN (SELECT count(*) FROM attachments)>=1000
  OR (SELECT coalesce(sum(bytes),0) FROM attachments)+NEW.bytes>33554432
 BEGIN SELECT RAISE(ABORT,'attachment storage ceiling reached'); END;
+

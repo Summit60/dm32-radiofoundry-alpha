@@ -16,14 +16,14 @@ function str(v,max,label,required=true){
 function enumValue(v,values,label){need(values.includes(v),"Invalid "+label+".");return v}
 function num(v,min,max,label){need(typeof v==="number"&&Number.isFinite(v)&&v>=min&&v<=max,"Invalid "+label+".");return v}
 function frequency(v,label){num(v,144000000,450000000,label);need(Number.isInteger(v)&&(v<=148000000||v>=420000000),label+" must be integer Hz in the 2 m or 70 cm band.");return v}
-function location(v){return {country:enumValue(v.country,["US","CA"],"country"),region:str(v.region,80,"State/province"),locality:str(v.locality,100,"Locality")}}
+function location(v){return {country:str(v.country,80,"Country"),region:str(v.region,80,"State/province"),locality:str(v.locality,100,"Locality")}}
 function record(v){
     need(obj(v),"Supply repeater information.");
     const l=location(v),callsign=str(v.callsign,20,"Callsign").toUpperCase();
     need(/^[A-Z0-9][A-Z0-9/ -]{1,19}$/.test(callsign),"Invalid callsign.");
     return {callsign,...l,rx_hz:frequency(v.rx_hz,"RX frequency"),tx_hz:frequency(v.tx_hz,"TX frequency"),
         mode:enumValue(v.mode,MODES,"mode"),lat:num(v.lat,-90,90,"latitude"),lon:num(v.lon,-180,180,"longitude"),
-        access:str(v.access,300,"Access settings",false),notes:str(v.notes,500,"Notes",false)};
+        access:str(v.access,300,"Access settings",false),notes:str(v.notes,5000,"Notes",false)};
 }
 function context(v){
     if(v==null)return null;need(obj(v),"Invalid map area.");
@@ -180,12 +180,57 @@ async function search(u,env){
         const hz=frequency(Math.round(Number(q)*1000000),"RX frequency");
         stmt=env.DB.prepare("SELECT "+PUBLIC_COLUMNS+" FROM approved_listings WHERE rx_hz=? ORDER BY id LIMIT 21").bind(hz);
     }else{
-        const term=q.toUpperCase();need(term.length>=3&&/^[A-Z0-9 ./'-]+$/.test(term),"Enter at least three letters or numbers.");
+        const term=q.toUpperCase();need(term.length>=3&&/^[\p{L}\p{N} . /'-]+$/u.test(term),"Enter at least three letters or numbers.");
         const col=by==="callsign"?"callsign_key":by==="region"?"region_key":"location_key";
         stmt=env.DB.prepare("SELECT "+PUBLIC_COLUMNS+" FROM approved_listings WHERE "+col+">=? AND "+col+"<? ORDER BY "+col+",id LIMIT 21").bind(term,term+"\uffff");
     }
     const {results}=await stmt.all();
     return {results:results.slice(0,20),more:results.length>20};
+}
+// Search only approved, geographically bounded listings. Hydrate only the selected page.
+async function nearby(u,env){
+    const p=u.searchParams;
+    function value(k,min,max){const raw=p.get(k);need(raw!==null&&raw.trim()!=="","Missing "+k+".");return num(Number(raw),min,max,k)}
+    const lat=value("lat",-90,90),lon=value("lon",-180,180),radius=value("km",0.1,2000);
+    const offset=p.has("offset")?value("offset",0,30000):0;
+    need(Number.isInteger(offset),"Invalid offset.");
+    const mode=p.get("mode")||"",q=(p.get("q")||"").trim().toUpperCase();
+    if(mode)enumValue(mode,MODES,"mode");
+    need(q.length<=80,"Search is too long.");
+    const rad=Math.PI/180,angular=radius/6371.0088;
+    const lo=Math.max(-90,lat-angular/rad),hi=Math.min(90,lat+angular/rad);
+    let where="lat BETWEEN ? AND ? AND lon BETWEEN -180 AND 180",args=[lo,hi];
+    if(lo>-90&&hi<90){
+        const delta=Math.asin(Math.min(1,Math.sin(angular)/Math.cos(lat*rad)))/rad;
+        let a=lon-delta,b=lon+delta;
+        if(a<-180){where+=" AND (lon>=? OR lon<=?)";args.push(a+360,b)}
+        else if(b>180){where+=" AND (lon>=? OR lon<=?)";args.push(a,b-360)}
+        else{where+=" AND lon BETWEEN ? AND ?";args.push(a,b)}
+    }
+    if(mode){where+=" AND mode=?";args.push(mode)}
+    if(q){where+=" AND instr(upper(callsign||' '||locality||' '||region||' '||country),?)>0";args.push(q)}
+    const {results}=await env.DB.prepare("SELECT id,lat,lon FROM approved_listings WHERE "+where+" LIMIT 30001").bind(...args).all();
+    need(results.length<=30000,"Too many candidates. Reduce the radius or choose a mode.",422);
+    const hits=[];
+    for(const r of results){
+        const a=Math.sin((r.lat-lat)*rad/2)**2+Math.cos(lat*rad)*Math.cos(r.lat*rad)*Math.sin((r.lon-lon)*rad/2)**2;
+        const distance=2*6371.0088*Math.asin(Math.sqrt(Math.min(1,Math.max(0,a))));
+        if(distance<=radius)hits.push({id:r.id,distance});
+    }
+    hits.sort((a,b)=>a.distance-b.distance||a.id.localeCompare(b.id));
+    const page=hits.slice(offset,offset+50);
+    let rows=[];
+    if(page.length){
+        const {results}=await env.DB.prepare("SELECT "+PUBLIC_COLUMNS+" FROM approved_listings WHERE id IN ("+page.map(()=>"?").join(",")+")").bind(...page.map(r=>r.id)).all();
+        const byId=new Map(results.map(r=>[r.id,r]));
+        rows=page.filter(r=>byId.has(r.id)).map(r=>({...byId.get(r.id),distance_km:r.distance}));
+    }
+    return {results:rows,total:hits.length,next:offset+50<hits.length?offset+50:null};
+}
+async function listing(u,env){
+    const id=str(u.searchParams.get("id"),80,"Listing ID");
+    const row=await env.DB.prepare("SELECT "+PUBLIC_COLUMNS+" FROM approved_listings WHERE id=?").bind(id).first();
+    need(row,"Listing not found.",404);return row;
 }
 async function detail(id,env){
     need(uuid.test(id),"Invalid ticket ID.");
@@ -219,6 +264,8 @@ export async function handle(req,env,ctx={waitUntil(){}}){
         if(path==="/api/config"&&req.method==="GET")return send(200,{inviteRequired:env.REQUIRE_INVITE==="true",maxCSV:MAX_CSV,maxRows:MAX_ROWS},origin);
         need(env.DB,"Review database is not configured.",503);
         if(path==="/api/repeaters/search"&&req.method==="GET")return send(200,await search(u,env),origin);
+        if(path==="/api/repeaters/nearby"&&req.method==="GET")return send(200,await nearby(u,env),origin);
+        if(path==="/api/repeaters/listing"&&req.method==="GET")return send(200,await listing(u,env),origin);
         if(path==="/api/submissions"&&req.method==="POST")return send(201,await submit(req,env,ctx),origin);
         if(path.startsWith("/api/review/")){
             await reviewer(req,env);
@@ -248,3 +295,4 @@ export async function handle(req,env,ctx={waitUntil(){}}){
     }
 }
 export { csvShape, normalize, record, context };
+

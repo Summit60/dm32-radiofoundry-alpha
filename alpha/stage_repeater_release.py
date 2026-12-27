@@ -2,9 +2,10 @@ from pathlib import Path
 import argparse, re, json, shutil, hashlib, base64
 parser=argparse.ArgumentParser(description="Stage the public Repeater Search-only release")
 parser.add_argument("--approved-data",action="store_true",required=True,help="Confirm the local repeater snapshot is authorized for public redistribution")
-parser.parse_args()
+parser.add_argument("--directory-enabled", action="store_true", help="Only enable directory navigation after the approved API is deployed and verified")
+args=parser.parse_args()
 root=Path(__file__).resolve().parent.parent; web=root/'alpha/web'; out=root/'build/repeater-release'; out.mkdir(exist_ok=True)
-files=['index.html','database.html','build-log.html','guide.html','style.css','leaflet-local.css','leaflet-local.js','leaflet-LICENSE.txt','region-geography.js','region-map.js','repeater-packer.js','wizard.js','database.js','repeater-template.csv','radio-transport.js','radio-loader.js','backup-verify.js','installer.js','repeater-data.local.js']
+files=['index.html','directory.html','directory.js','directory.css','database.html','build-log.html','guide.html','style.css','leaflet-local.css','leaflet-local.js','leaflet-LICENSE.txt','region-geography.js','region-map.js','repeater-packer.js','wizard.js','database.js','repeater-template.csv','radio-transport.js','radio-loader.js','backup-verify.js','installer.js','repeater-data.local.js']
 for f in files: shutil.copyfile(web/f,out/f)
 for f in ['radiofoundry-channels.png','radiofoundry-home-gps.png']:
  (out/'media').mkdir(exist_ok=True);shutil.copyfile(web/'media'/f,out/'media'/f)
@@ -67,7 +68,12 @@ def blog(s):
  s=s.replace('Private alpha: three firmware choices','Public alpha: Repeater Search').replace('One RadioFoundry foundation, with optional Summit features.','RadioFoundry + Nearby Repeater Search. Summit P25 enhancements are coming soon.').replace('<li>Built P25 only, Repeater Search only, and combined Full images.</li><li>Reserved stack space in the standalone P25 trunking build.</li>','<li>Released the Repeater Search Full image only.</li>').replace('All six Full and v7 images passed build, stack, and checksum checks. The installer offers the three Full images.','The Repeater Search Full image passed build, stack, and checksum checks.').replace('Private dataset mode entries','Database mode entries').replace('Private staging only; public redistribution requires approval.','Listings may be out of date; report corrections.').replace('Append your own verified receive-only P25 plan while preserving existing channels.','Existing channels are preserved.').replace('Offline package, database protocol, and channel-append tests passed.','Offline package and database protocol tests passed.').replace('cloud deployment and public data permissions are pending.','cloud submission service is pending.')
  return s
 edit('build-log.html',blog)
-edit('database.html',lambda s:s.replace('<div class="db-layout">','<div class="info-panel"><strong>Contribution intake coming soon</strong><p>Save your draft, or send requests using the <a href="https://summitradiodesigns.com/index.html#suggestions">existing Summit feedback form</a>.</p></div><div class="db-layout">',1))
+if not args.directory_enabled:
+ edit('database.html',lambda s:s.replace('<div class="db-layout">','<div class="info-panel"><strong>Contribution intake coming soon</strong><p>Save your draft, or send requests using the <a href="https://summitradiodesigns.com/index.html#suggestions">existing Summit feedback form</a>.</p></div><div class="db-layout">',1))
+ for page in ['index.html','database.html']:
+  edit(page,lambda s:s.replace('<a href="directory.html">Find repeaters</a>',''))
+ for name in ['directory.html','directory.js','directory.css']:
+  (out/name).unlink(missing_ok=True)
 print('Ready:',out,'files',sum(p.is_file() for p in out.rglob('*')),'bytes',sum(p.stat().st_size for p in out.rglob('*') if p.is_file()))
 
 # Shared navigation and responsive release mode cards.
@@ -75,3 +81,4 @@ for page in ['index.html','guide.html','build-log.html','database.html']:
  edit(page,lambda s:s.replace('>Installer</a>','>DM32 Firmware Modes</a>'))
 with (out/'style.css').open('a',encoding='utf-8') as f:
  f.write("\n.firmware-modes{display:grid;grid-template-columns:1fr 1fr;gap:.7rem;margin-top:1.4rem}.firmware-mode{border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:1rem}.firmware-mode.available{grid-column:1/-1;border-color:var(--accent)}.firmware-mode h2{font-size:1.1rem;margin:0 0 .4rem}.firmware-mode p{font-size:.88rem;margin:0 0 .75rem}.firmware-mode.unavailable{opacity:.60}.firmware-mode.unavailable button{width:100%;background:var(--field);border:1px solid var(--line);color:var(--muted);cursor:not-allowed}@media(max-width:480px){.firmware-modes{grid-template-columns:1fr}}\n")
+

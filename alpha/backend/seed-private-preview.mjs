@@ -18,7 +18,7 @@ export async function seedPrivatePreview(db){
         function read(o){return o?String.fromCharCode(...p.subarray(o,p.indexOf(0,o))):""}
         return Array.from({length:n},(_,i)=>{
             const r=p.subarray(i*27,(i+1)*27);
-            return {callsign:read(u24(r,21)).trim().toUpperCase(),country:COUNTRY[i]==="C"?"CA":"US",
+            return {callsign:read(u24(r,21)).trim().toUpperCase(),country:COUNTRY[i]==="C"?"CA":COUNTRY[i]==="X"?"Not recorded":"US",
                 rx:((r[19]&32)?400000000:136000000)+5*u24(r,6),tx:((r[19]&64)?400000000:136000000)+5*u24(r,9),
                 mode:Object.keys(MODES).find(k=>MODES[k]===(r[19]&11))?.toUpperCase(),
                 lat:s24(r,0)/10000,lon:s24(r,3)/10000,notes:read(u24(r,24)).slice(0,500),date};
@@ -35,3 +35,4 @@ export async function seedPrivatePreview(db){
     const result=await db.prepare("SELECT count(*) AS n FROM approved_listings").first();
     return {count:result.n,seeded:true};
 }
+

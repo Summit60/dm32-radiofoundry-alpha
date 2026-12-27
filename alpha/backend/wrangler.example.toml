@@ -4,7 +4,7 @@ compatibility_date = "2026-12-24"
 workers_dev = true
 
 [vars]
-ALLOWED_ORIGINS = "https://summitradiodesigns.com"
+ALLOWED_ORIGINS = "https://dm32.summitradiodesigns.com,https://summitradiodesigns.com"
 REQUIRE_INVITE = "true"
 
 [[d1_databases]]
@@ -19,3 +19,4 @@ database_id = "REPLACE_WITH_FREE_D1_DATABASE_ID"
 # name = "EMAIL"
 # destination_address = "OWNER_VERIFIED_EMAIL"
 # Set EMAIL_TO and EMAIL_FROM as variables; no email is sent without a verified binding.
+

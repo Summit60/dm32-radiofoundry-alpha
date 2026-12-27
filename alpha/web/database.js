@@ -150,3 +150,11 @@ connect();
 const initialParams=new URLSearchParams(location.hash.slice(1)),initialKind=initialParams.get("kind");
 if(Object.hasOwn(titles,initialKind))choose(initialKind);else if(context)choose("coverage");else sync();
 if(initialKind==="fix"&&initialParams.get("reference")){manual=true;el("manual-reference").value=initialParams.get("reference").slice(0,120);sync();el("details").focus();}
+
+
+if(initialKind==="fix"&&initialParams.get("listingId")){
+    const id=initialParams.get("listingId");
+    api("/api/repeaters/listing?"+new URLSearchParams({id})).then(r=>{
+        if(kind==="fix"&&!record&&!manual)selectListing(r);
+    }).catch(()=>{if(kind==="fix"&&!record&&!manual){el("search-status").textContent="Listing unavailable. Search again or submit a manual report."}});
+}
