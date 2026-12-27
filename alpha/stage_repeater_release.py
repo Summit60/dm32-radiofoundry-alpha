@@ -5,7 +5,7 @@ parser.add_argument("--approved-data",action="store_true",required=True,help="Co
 parser.add_argument("--directory-enabled", action="store_true", help="Only enable directory navigation after the approved API is deployed and verified")
 args=parser.parse_args()
 root=Path(__file__).resolve().parent.parent; web=root/'alpha/web'; out=root/'build/repeater-release'; out.mkdir(exist_ok=True)
-files=['index.html','directory.html','directory.js','directory.css','database.html','build-log.html','guide.html','style.css','leaflet-local.css','leaflet-local.js','leaflet-LICENSE.txt','region-geography.js','region-map.js','repeater-packer.js','wizard.js','database.js','repeater-template.csv','radio-transport.js','radio-loader.js','backup-verify.js','installer.js','repeater-data.local.js']
+files=['index.html','directory.html','dm32-directory.html','directory.js','directory.css','database.html','build-log.html','guide.html','style.css','leaflet-local.css','leaflet-local.js','leaflet-LICENSE.txt','region-geography.js','region-map.js','repeater-packer.js','wizard.js','database.js','repeater-template.csv','radio-transport.js','radio-loader.js','backup-verify.js','installer.js','repeater-data.local.js']
 for f in files: shutil.copyfile(web/f,out/f)
 for f in ['radiofoundry-channels.png','radiofoundry-home-gps.png']:
  (out/'media').mkdir(exist_ok=True);shutil.copyfile(web/'media'/f,out/'media'/f)
@@ -72,7 +72,7 @@ if not args.directory_enabled:
  edit('database.html',lambda s:s.replace('<div class="db-layout">','<div class="info-panel"><strong>Contribution intake coming soon</strong><p>Save your draft, or send requests using the <a href="https://summitradiodesigns.com/index.html#suggestions">existing Summit feedback form</a>.</p></div><div class="db-layout">',1))
  for page in ['index.html','database.html']:
   edit(page,lambda s:s.replace('<a href="directory.html">Find repeaters</a>',''))
- for name in ['directory.html','directory.js','directory.css']:
+ for name in ['directory.html','dm32-directory.html','directory.js','directory.css']:
   (out/name).unlink(missing_ok=True)
 print('Ready:',out,'files',sum(p.is_file() for p in out.rglob('*')),'bytes',sum(p.stat().st_size for p in out.rglob('*') if p.is_file()))
 

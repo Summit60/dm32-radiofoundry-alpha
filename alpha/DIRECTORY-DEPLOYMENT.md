@@ -64,3 +64,25 @@ installer HTML: never overwrite the live installer with the older checkout.
   miles/km, correction prefill, add, CSV upload and moderation.
   Rollback: restore prior DM32 asset deployment and Worker version; preserve
   D1 tickets; restore a database backup only if migration itself fails.
+
+## Dual directories
+- `directory.html` is the all-band amateur catalog, and `dm32-directory.html`
+  is the unchanged compatible selection. Both support any combination of modes
+  (OR matching), radius search and non-radius browsing (including absent GPS).
+- Apply `backend/migrations/003-worldwide-directory.sql` to an existing D1 after
+  any needed earlier migration. It only creates a second table and indexes.
+  Existing DM32 listing IDs, review tickets and radio assets remain unchanged.
+- Full private loopback import into the already-seeded private SQLite:
+  `python alpha/backend/import-worldwide.py <Pass8Global>/output/directory.csv alpha/backend/.local-queue.sqlite --private-preview`
+  All 38,872 merged directory rows are kept, including review-flagged or
+  incomplete listings. Implausible or zero frequencies are shown as unknown,
+  and their original values are retained in notes for review.
+- Public worldwide import must use the independently cleared files:
+  `python alpha/backend/import-worldwide.py <Pass8Global>/output/cc0_public_pairs.csv <Pass8Global>/output/austria-oevsv-CC-BY-4.0.csv <stage>/worldwide.sql --public-approved`
+  Source gate verifies CC0 ARD/Open Repeater own records and the separately
+  licensed ÖVSV Austria 2026 records. Attribution and changes are noted
+  in the directory. The resulting 9,825 records are distinct from the 6,199
+  CC0 DM32-mode entries. Other sources remain private until cleared.
+- Add `dm32-directory.html` to the isolated public asset overlay and preserve
+  both catalog links. Deploy Worker/API first, then the directory assets.
+  Existing installer and unrelated Summit pages must not be rebuilt.

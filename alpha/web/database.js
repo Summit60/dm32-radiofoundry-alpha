@@ -3,6 +3,12 @@
 const el=id=>document.getElementById(id),form=el("db-form");
 const titles={add:"Add a repeater",fix:"Report or correct a listing",csv:"Upload a regional CSV",coverage:"Request coverage"};
 const modes=["FM","DMR","YSF","P25","NXDN"];
+const catalog=new URLSearchParams(location.hash.slice(1)).get("catalog")==="all"?"all":"dm32";
+if(catalog==="all"){
+    const select=el("mode");select.multiple=true;select.size=5;
+    for(const m of ["DSTAR","M17","DV","TETRA","ATV","DATV","DATA","AX25","HAMNET","CW","LINEAR","TV","MOBILE","MULTIMODE","UNKNOWN","OTHER"]){const o=document.createElement("option");o.value=m;o.textContent=m;select.append(o)}
+    el("multi-mode-hint").hidden=false;
+}
 const areaLabels={us:"United States",ca:"Canada",both:"United States and Canada",custom:"Custom drawn region"};
 let kind=null,record=null,manual=false,context=null,apiReady=false,inviteRequired=false,busy=false,requestId=null,submitted=false;
 function makeId(){return crypto.randomUUID()}
@@ -38,7 +44,7 @@ async function connect(){
 }
 function clearRecord(){
     for(const id of ["callsign","region","locality","rx","tx","lat","lon","access","notes"])el(id).value="";
-    el("mode").value="FM";el("country").value=context?.area==="ca"?"CA":"US";
+    for(const o of el("mode").options)o.selected=o.value==="FM";el("country").value=context?.area==="ca"?"CA":"US";
 }
 function sync(){
     show("db-intro",!kind);show("db-form",!!kind);if(!kind)return;
@@ -68,10 +74,11 @@ function choose(nextKind){
 for(const button of document.querySelectorAll("[data-kind]"))button.onclick=()=>choose(button.dataset.kind);
 function selectListing(r){
     record=r;manual=false;
-    for(const key of ["callsign","country","region","locality","mode","lat","lon","access","notes"])el(key).value=r[key]??"";
-    el("rx").value=r.rx_hz/1000000;el("tx").value=r.tx_hz/1000000;
+    for(const key of ["callsign","country","region","locality","lat","lon","access","notes"])el(key).value=r[key]??"";
+    for(const o of el("mode").options)o.selected=r.mode.split("|").includes(o.value);
+    el("rx").value=r.rx_hz==null?"":r.rx_hz/1000000;el("tx").value=r.tx_hz==null?"":r.tx_hz/1000000;
     el("selected-title").textContent=r.callsign+" · "+r.mode;
-    el("selected-details").textContent=r.locality+", "+r.region+" · "+(r.rx_hz/1000000).toFixed(5)+" MHz · version "+r.version;
+    el("selected-details").textContent=r.locality+", "+r.region+" · "+(r.rx_hz==null?"Unknown":(r.rx_hz/1000000).toFixed(5))+" MHz · version "+r.version;
     sync();
 }
 el("manual-report").onclick=()=>{record=null;manual=true;sync()};
@@ -81,12 +88,12 @@ el("search-button").onclick=async()=>{
     if(!q||(by!=="rx"&&q.length<3)){status.textContent="Enter a frequency or at least three characters.";return}
     el("search-button").disabled=true;status.textContent="Searching…";el("search-results").replaceChildren();
     try{
-        const {results,more}=await api("/api/repeaters/search?"+new URLSearchParams({q,by}));
+        const {results,more}=await api("/api/repeaters/search?"+new URLSearchParams({q,by,catalog}));
         status.textContent=results.length?(more?"Showing the first 20 matches. Narrow your search.":results.length+" matching listings."):"No matching listing. Use a manual report or request coverage.";
         for(const r of results){
             const button=document.createElement("button"),strong=document.createElement("strong"),small=document.createElement("small");
             button.type="button";button.className="result-card";strong.textContent=r.callsign+" · "+r.mode;
-            small.textContent=(r.rx_hz/1000000).toFixed(5)+" MHz · "+r.locality+", "+r.region+" · "+r.country;
+            small.textContent=(r.rx_hz==null?"Unknown":(r.rx_hz/1000000).toFixed(5))+" MHz · "+r.locality+", "+r.region+" · "+r.country;
             button.append(strong,small);button.onclick=()=>selectListing(r);el("search-results").append(button);
         }
     }catch(e){status.textContent=e.message+" You can still prepare a manual listing report."}
@@ -101,13 +108,17 @@ const text=id=>el(id).value.trim();
 function val(id,label,mul=1){const s=text(id),n=Number(s);if(!s||!Number.isFinite(n))throw Error("Enter "+label+".");return mul===1?n:Math.round(n*mul)}
 function readRecord(){
     const callsign=text("callsign"),region=text("region"),locality=text("locality");
-    if(!callsign||!region||!locality)throw Error("Enter callsign, state/province and locality.");
-    return {callsign,region,locality,country:text("country"),mode:text("mode"),rx_hz:val("rx","RX frequency",1e6),tx_hz:val("tx","TX frequency",1e6),lat:val("lat","latitude"),lon:val("lon","longitude"),access:text("access"),notes:text("notes")};
+    if(catalog==="dm32"&&(!callsign||!region||!locality))throw Error("Enter callsign, state/province and locality.");
+    const optional=(id,label,mul=1)=>catalog==="all"&&!text(id)?null:val(id,label,mul);
+    const wanted=[...el("mode").selectedOptions].map(o=>o.value);
+    const mode=record&&record.mode.split("|").length===wanted.length&&record.mode.split("|").every(m=>wanted.includes(m))?record.mode:wanted.join("|");
+    if(!mode)throw Error("Select at least one mode.");
+    return {callsign,region,locality,country:text("country"),mode,rx_hz:catalog==="all"&&kind==="fix"&&!text("rx")?null:val("rx","RX frequency",1e6),tx_hz:optional("tx","TX frequency",1e6),lat:optional("lat","latitude"),lon:optional("lon","longitude"),access:text("access"),notes:text("notes")};
 }
 async function collect(){
     if(!kind)throw Error("Select a submission type.");
     if(!el("consent").checked)throw Error("Confirm the review consent before sending or saving.");
-    const body={kind,requestId,consent:true,email:text("email"),details:text("details"),source:text("source"),permission:text("permission"),website:text("website"),area:el("include-region").checked?context:null};
+    const body={kind,catalog,requestId,consent:true,email:text("email"),details:text("details"),source:text("source"),permission:text("permission"),website:text("website"),area:el("include-region").checked?context:null};
     if(!body.source||!body.permission)throw Error("Enter the source note and select source permission.");
     if(body.email&&!el("email").checkValidity())throw Error("Enter a valid reply email.");
     if(kind==="add"||(kind==="fix"&&record))body.record=readRecord();
@@ -154,7 +165,7 @@ if(initialKind==="fix"&&initialParams.get("reference")){manual=true;el("manual-r
 
 if(initialKind==="fix"&&initialParams.get("listingId")){
     const id=initialParams.get("listingId");
-    api("/api/repeaters/listing?"+new URLSearchParams({id})).then(r=>{
+    api("/api/repeaters/listing?"+new URLSearchParams({id,catalog})).then(r=>{
         if(kind==="fix"&&!record&&!manual)selectListing(r);
     }).catch(()=>{if(kind==="fix"&&!record&&!manual){el("search-status").textContent="Listing unavailable. Search again or submit a manual report."}});
 }

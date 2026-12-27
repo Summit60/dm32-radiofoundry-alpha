@@ -80,3 +80,30 @@ test('international radius, exact listing and correction link are approved-only'
   const page2=await request('/api/repeaters/nearby?lat=35&lon=139&km=30&offset=50');assert.equal(page2.total,57);assert.equal(page2.results.length,7);assert.equal(page2.next,null);
  }finally{DB.close()}
 });
+
+test('two independent catalogs with OR-mode filters, unknown coordinates, and global correction review',async()=>{
+ const DB=localD1(),env={DB,REVIEW_TOKEN:'test-review-secret',RATE_SECRET:'test-rate-secret-123456789',REQUIRE_INVITE:'false'};
+ const request=async(path,body,status=200,auth=false)=>{
+     const r=await handle(new Request('http://localhost'+path,{method:body?'POST':'GET',headers:{'CF-Connecting-IP':'192.0.2.20',...(auth?{authorization:'Bearer '+env.REVIEW_TOKEN}:{}),...(body?{'content-type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})}),env);
+     assert.equal(r.status,status);return r.json();
+ };
+ const add=(table,id,mode,lat,lon,rx=1296000000)=>DB.prepare('INSERT INTO '+table+' VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(id,'v1','TEST'+id,'TEST'+id,'CITY','REGION','US','Region','City',rx,null,mode,lat,lon,'','Synthetic','Test').run();
+ try{
+  await DB.prepare('INSERT INTO approved_listings VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').bind('dm','v1','DM32','DM32','CITY','REGION','US','Region','City',443000000,448000000,'FM',44,-76,'','','Test').run();
+  await add('worldwide_listings','w1','DSTAR|FM',44,-76);await add('worldwide_listings','w2','M17',44.1,-76);await add('worldwide_listings','w3','ATV',null,null);
+  const base='/api/repeaters/nearby?lat=44&lon=-76&km=50';
+  assert.deepEqual((await request(base+'&catalog=all&modes=DSTAR,M17')).results.map(x=>x.id),['w1','w2']);
+  assert.equal((await request(base+'&catalog=all&modes=FM,DSTAR')).total,1);
+  assert.equal((await request(base+'&catalog=dm32&modes=FM,DMR')).total,1);
+  await request(base+'&catalog=dm32&modes=DSTAR',null,400);
+  assert.equal((await request('/api/repeaters/browse?catalog=all&modes=ATV')).results[0].id,'w3');
+  assert.equal((await request('/api/repeaters/browse?catalog=all')).total,3);
+  assert.equal((await request('/api/repeaters/search?catalog=all&by=rx&q=1296')).results.length,3);
+  const row=await request('/api/repeaters/listing?catalog=all&id=w3');
+  const {id,version,...record}=row;
+  const result=await request('/api/submissions',{kind:'fix',catalog:'all',requestId:randomUUID(),consent:true,source:'Synthetic',permission:'firsthand',issue:'incorrect',listingId:id,listingVersion:version,record:{...record,notes:'corrected'}},201);
+  await request('/api/review/tickets/'+result.id+'/decision',{state:'accepted',note:'Review test'},200,true);
+  assert.equal((await request('/api/repeaters/listing?catalog=all&id=w3')).notes,'Synthetic');
+  await request('/api/repeaters/listing?id=w3',null,404);
+ }finally{DB.close()}
+});
