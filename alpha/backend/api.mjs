@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Summit Radio Designs. Review-only intake; no endpoint publishes a radio database.
 const MAX_CSV=128*1024,MAX_BODY=400*1024,MAX_ROWS=3000,MODES=["FM","DMR","YSF","P25","NXDN"];
+const WORLD_MODES=[...MODES,"DSTAR","M17","DV","TETRA","ATV","DATV","DATA","AX25","HAMNET","CW","LINEAR","TV","MOBILE","MULTIMODE","UNKNOWN","OTHER"];
+const catalogOf=v=>enumValue(v||"dm32",["dm32","all"],"directory");
+const tableOf=c=>c==="all"?"worldwide_listings":"approved_listings";
 const enc=new TextEncoder(),dec=new TextDecoder("utf-8",{fatal:true,ignoreBOM:true});
 const hex=b=>Array.from(new Uint8Array(b),n=>n.toString(16).padStart(2,"0")).join("");
 const sha=async s=>hex(await crypto.subtle.digest("SHA-256",enc.encode(s)));
@@ -16,14 +19,26 @@ function str(v,max,label,required=true){
 function enumValue(v,values,label){need(values.includes(v),"Invalid "+label+".");return v}
 function num(v,min,max,label){need(typeof v==="number"&&Number.isFinite(v)&&v>=min&&v<=max,"Invalid "+label+".");return v}
 function frequency(v,label){num(v,144000000,450000000,label);need(Number.isInteger(v)&&(v<=148000000||v>=420000000),label+" must be integer Hz in the 2 m or 70 cm band.");return v}
-function location(v){return {country:enumValue(v.country,["US","CA"],"country"),region:str(v.region,80,"State/province"),locality:str(v.locality,100,"Locality")}}
-function record(v){
+function location(v){return {country:str(v.country,80,"Country"),region:str(v.region,80,"State/province"),locality:str(v.locality,100,"Locality")}}
+function wideFrequency(v,label){num(v,1000,300000000000,label);need(Number.isInteger(v),label+" must be integer Hz.");return v}
+function record(v,catalog="dm32"){
+    if(catalog==="all"){
+        need(obj(v),"Supply repeater information.");
+        const mode=str(v.mode,240,"Modes").split("|");
+        need(mode.every(m=>WORLD_MODES.includes(m))&&mode.length===new Set(mode).size,"Invalid modes.");
+        const callsign=str(v.callsign,40,"Callsign",false).toUpperCase();
+        const country=str(v.country,80,"Country"),region=str(v.region,100,"Region",false),locality=str(v.locality,150,"Locality",false);
+        need((v.lat==null)===(v.lon==null),"Supply both coordinates or leave both blank.");
+        return {callsign,country,region,locality,rx_hz:v.rx_hz==null?null:wideFrequency(v.rx_hz,"RX frequency"),tx_hz:v.tx_hz==null?null:wideFrequency(v.tx_hz,"TX frequency"),
+            mode:mode.join("|"),lat:v.lat==null?null:num(v.lat,-90,90,"latitude"),lon:v.lon==null?null:num(v.lon,-180,180,"longitude"),
+            access:str(v.access,300,"Access settings",false),notes:str(v.notes,5000,"Notes",false)};
+    }
     need(obj(v),"Supply repeater information.");
     const l=location(v),callsign=str(v.callsign,20,"Callsign").toUpperCase();
     need(/^[A-Z0-9][A-Z0-9/ -]{1,19}$/.test(callsign),"Invalid callsign.");
     return {callsign,...l,rx_hz:frequency(v.rx_hz,"RX frequency"),tx_hz:frequency(v.tx_hz,"TX frequency"),
         mode:enumValue(v.mode,MODES,"mode"),lat:num(v.lat,-90,90,"latitude"),lon:num(v.lon,-180,180,"longitude"),
-        access:str(v.access,300,"Access settings",false),notes:str(v.notes,500,"Notes",false)};
+        access:str(v.access,300,"Access settings",false),notes:str(v.notes,5000,"Notes",false)};
 }
 function context(v){
     if(v==null)return null;need(obj(v),"Invalid map area.");
@@ -80,17 +95,18 @@ async function normalize(db,body){
     const source=str(body.source,1000,"Source or verification note");
     const permission=enumValue(body.permission,["firsthand","authorized","open","unknown"],"source permission");
     const details=str(body.details,1800,"Description",false);
-    let title,payload={details,area:context(body.area)},listing=null,attachment=null;
-    if(kind==="add"){const entry=record(body.record);title="Add "+entry.callsign+" "+entry.mode;payload.record=entry;const matches=await db.prepare("SELECT id,version,callsign,rx_hz,mode FROM approved_listings WHERE callsign_key=? LIMIT 20").bind(entry.callsign).all();payload.possibleDuplicates=matches.results.filter(r=>r.rx_hz===entry.rx_hz&&r.mode===entry.mode)}
+    const catalog=catalogOf(body.catalog),table=tableOf(catalog);
+    let title,payload={details,area:context(body.area),catalog},listing=null,attachment=null;
+    if(kind==="add"){const entry=record(body.record,catalog);need(entry.rx_hz!=null,"Enter the repeater output frequency.");title="Add "+entry.callsign+" "+entry.mode;payload.record=entry;const matches=await db.prepare("SELECT id,version,callsign,rx_hz,mode FROM "+table+" WHERE callsign_key=? LIMIT 20").bind(entry.callsign).all();payload.possibleDuplicates=matches.results.filter(r=>r.rx_hz===entry.rx_hz&&r.mode===entry.mode)}
     if(kind==="fix"){
         const issue=enumValue(body.issue,["incorrect","closed","duplicate","missing_access","other"],"listing issue");
         payload.issue=issue;
         if(body.listingId){
             const id=str(body.listingId,80,"Listing ID");
-            listing=await db.prepare("SELECT "+PUBLIC_COLUMNS+" FROM approved_listings WHERE id=?").bind(id).first();
+            listing=await db.prepare("SELECT "+PUBLIC_COLUMNS+" FROM "+table+" WHERE id=?").bind(id).first();
             need(listing,"Listing no longer exists. Submit a coverage or manual listing report.",409);
             need(listing.version===body.listingVersion,"The listing changed. Search again to review the newest values.",409);
-            const want=record(body.record);const changes={};
+            const want=record(body.record,catalog);const changes={};
             for(const k of Object.keys(want))if(want[k]!==listing[k])changes[k]=want[k];
             need(Object.keys(changes).length||details.length,"Describe the issue or propose a change.");
             payload.changes=changes;title="Report "+listing.callsign+" "+listing.mode;
@@ -172,20 +188,83 @@ async function submit(req,env,ctx){
     return {id,state:"pending"};
 }
 async function search(u,env){
-    const by=enumValue(u.searchParams.get("by")||"callsign",["callsign","location","region","rx"],"search type");
+    const catalog=catalogOf(u.searchParams.get("catalog")),table=tableOf(catalog);
+    const by=enumValue(u.searchParams.get("by")||"callsign",["callsign","location","region","country","rx"],"search type");
     const q=str(u.searchParams.get("q"),40,"Search");
     let stmt;
     if(by==="rx"){
-        need(/^\d{3}(\.\d{1,6})?$/.test(q),"Enter an RX frequency in MHz.");
-        const hz=frequency(Math.round(Number(q)*1000000),"RX frequency");
-        stmt=env.DB.prepare("SELECT "+PUBLIC_COLUMNS+" FROM approved_listings WHERE rx_hz=? ORDER BY id LIMIT 21").bind(hz);
+        need(/^\d{1,6}(\.\d{1,6})?$/.test(q),"Enter an RX frequency in MHz.");
+        const hz=(catalog==="all"?wideFrequency:frequency)(Math.round(Number(q)*1000000),"RX frequency");
+        stmt=env.DB.prepare("SELECT "+PUBLIC_COLUMNS+" FROM "+table+" WHERE rx_hz=? ORDER BY id LIMIT 21").bind(hz);
     }else{
-        const term=q.toUpperCase();need(term.length>=3&&/^[A-Z0-9 ./'-]+$/.test(term),"Enter at least three letters or numbers.");
-        const col=by==="callsign"?"callsign_key":by==="region"?"region_key":"location_key";
-        stmt=env.DB.prepare("SELECT "+PUBLIC_COLUMNS+" FROM approved_listings WHERE "+col+">=? AND "+col+"<? ORDER BY "+col+",id LIMIT 21").bind(term,term+"\uffff");
+        const term=q.toUpperCase();need(term.length>=3&&/^[\p{L}\p{N} . /'-]+$/u.test(term),"Enter at least three letters or numbers.");
+        const col=by==="callsign"?"callsign_key":by==="region"?"region_key":by==="country"?"upper(country)":"location_key";
+        stmt=env.DB.prepare("SELECT "+PUBLIC_COLUMNS+" FROM "+table+" WHERE "+col+">=? AND "+col+"<? ORDER BY "+col+",id LIMIT 21").bind(term,term+"\uffff");
     }
     const {results}=await stmt.all();
     return {results:results.slice(0,20),more:results.length>20};
+}
+function filters(p,catalog){
+    const valid=catalog==="all"?WORLD_MODES:MODES;
+    const modes=[...new Set([...p.getAll("mode"),...p.getAll("modes").flatMap(x=>x.split(","))].filter(Boolean))];
+    need(modes.length<=valid.length&&modes.every(x=>valid.includes(x)),"Invalid mode filter.");
+    const q=(p.get("q")||"").trim().toUpperCase();need(q.length<=80,"Search is too long.");
+    const parts=[],args=[];
+    if(modes.length){
+        if(catalog==="dm32"){parts.push("mode IN ("+modes.map(()=>"?").join(",")+")");args.push(...modes)}
+        else{parts.push("("+modes.map(()=>"instr('|'||mode||'|',?)>0").join(" OR ")+")");args.push(...modes.map(m=>"|"+m+"|"))}
+    }
+    if(q){parts.push("instr(upper(callsign||' '||locality||' '||region||' '||country),?)>0");args.push(q)}
+    return {parts,args};
+}
+async function browse(u,env){
+    const p=u.searchParams,catalog=catalogOf(p.get("catalog")),table=tableOf(catalog),f=filters(p,catalog);
+    const offset=Number(p.get("offset")||0);need(Number.isInteger(offset)&&offset>=0&&offset<=100000,"Invalid offset.");
+    const where=f.parts.length?" WHERE "+f.parts.join(" AND "):"";
+    const total=await env.DB.prepare("SELECT count(*) AS n FROM "+table+where).bind(...f.args).first();
+    const {results}=await env.DB.prepare("SELECT "+PUBLIC_COLUMNS+" FROM "+table+where+" ORDER BY callsign_key,id LIMIT 50 OFFSET ?").bind(...f.args,offset).all();
+    return {results,total:total.n,next:offset+50<total.n?offset+50:null};
+}
+// Search only approved, geographically bounded listings. Hydrate only the selected page.
+async function nearby(u,env){
+    const p=u.searchParams,catalog=catalogOf(p.get("catalog")),table=tableOf(catalog),f=filters(p,catalog);
+    function value(k,min,max){const raw=p.get(k);need(raw!==null&&raw.trim()!=="","Missing "+k+".");return num(Number(raw),min,max,k)}
+    const lat=value("lat",-90,90),lon=value("lon",-180,180),radius=value("km",0.1,2000);
+    const offset=p.has("offset")?value("offset",0,30000):0;
+    need(Number.isInteger(offset),"Invalid offset.");
+    const rad=Math.PI/180,angular=radius/6371.0088;
+    const lo=Math.max(-90,lat-angular/rad),hi=Math.min(90,lat+angular/rad);
+    let where="lat BETWEEN ? AND ? AND lon BETWEEN -180 AND 180",args=[lo,hi];
+    if(lo>-90&&hi<90){
+        const delta=Math.asin(Math.min(1,Math.sin(angular)/Math.cos(lat*rad)))/rad;
+        let a=lon-delta,b=lon+delta;
+        if(a<-180){where+=" AND (lon>=? OR lon<=?)";args.push(a+360,b)}
+        else if(b>180){where+=" AND (lon>=? OR lon<=?)";args.push(a,b-360)}
+        else{where+=" AND lon BETWEEN ? AND ?";args.push(a,b)}
+    }
+    if(f.parts.length){where+=" AND "+f.parts.join(" AND ");args.push(...f.args)}
+    const {results}=await env.DB.prepare("SELECT id,lat,lon FROM "+table+" WHERE "+where+" LIMIT 30001").bind(...args).all();
+    need(results.length<=30000,"Too many candidates. Reduce the radius or choose a mode.",422);
+    const hits=[];
+    for(const r of results){
+        const a=Math.sin((r.lat-lat)*rad/2)**2+Math.cos(lat*rad)*Math.cos(r.lat*rad)*Math.sin((r.lon-lon)*rad/2)**2;
+        const distance=2*6371.0088*Math.asin(Math.sqrt(Math.min(1,Math.max(0,a))));
+        if(distance<=radius)hits.push({id:r.id,distance});
+    }
+    hits.sort((a,b)=>a.distance-b.distance||a.id.localeCompare(b.id));
+    const page=hits.slice(offset,offset+50);
+    let rows=[];
+    if(page.length){
+        const {results}=await env.DB.prepare("SELECT "+PUBLIC_COLUMNS+" FROM "+table+" WHERE id IN ("+page.map(()=>"?").join(",")+")").bind(...page.map(r=>r.id)).all();
+        const byId=new Map(results.map(r=>[r.id,r]));
+        rows=page.filter(r=>byId.has(r.id)).map(r=>({...byId.get(r.id),distance_km:r.distance}));
+    }
+    return {results:rows,total:hits.length,next:offset+50<hits.length?offset+50:null};
+}
+async function listing(u,env){
+    const id=str(u.searchParams.get("id"),80,"Listing ID"),table=tableOf(catalogOf(u.searchParams.get("catalog")));
+    const row=await env.DB.prepare("SELECT "+PUBLIC_COLUMNS+" FROM "+table+" WHERE id=?").bind(id).first();
+    need(row,"Listing not found.",404);return row;
 }
 async function detail(id,env){
     need(uuid.test(id),"Invalid ticket ID.");
@@ -199,7 +278,7 @@ async function decide(req,id,env){
     const note=str(body.note,1800,"Review note",state!=="accepted"),t=await detail(id,env);
     need(t.state==="pending","This ticket has already been reviewed.",409);
     if(state==="accepted"&&t.listing_id){
-        const row=await env.DB.prepare("SELECT version FROM approved_listings WHERE id=?").bind(t.listing_id).first();
+        const row=await env.DB.prepare("SELECT version FROM "+tableOf(catalogOf(t.payload.catalog))+" WHERE id=?").bind(t.listing_id).first();
         need(row?.version===t.listing_version,"Listing changed after submission. Request updated information.",409);
     }
     const now=new Date().toISOString();
@@ -219,6 +298,9 @@ export async function handle(req,env,ctx={waitUntil(){}}){
         if(path==="/api/config"&&req.method==="GET")return send(200,{inviteRequired:env.REQUIRE_INVITE==="true",maxCSV:MAX_CSV,maxRows:MAX_ROWS},origin);
         need(env.DB,"Review database is not configured.",503);
         if(path==="/api/repeaters/search"&&req.method==="GET")return send(200,await search(u,env),origin);
+        if(path==="/api/repeaters/browse"&&req.method==="GET")return send(200,await browse(u,env),origin);
+        if(path==="/api/repeaters/nearby"&&req.method==="GET")return send(200,await nearby(u,env),origin);
+        if(path==="/api/repeaters/listing"&&req.method==="GET")return send(200,await listing(u,env),origin);
         if(path==="/api/submissions"&&req.method==="POST")return send(201,await submit(req,env,ctx),origin);
         if(path.startsWith("/api/review/")){
             await reviewer(req,env);
@@ -248,3 +330,4 @@ export async function handle(req,env,ctx={waitUntil(){}}){
     }
 }
 export { csvShape, normalize, record, context };
+

@@ -181,7 +181,7 @@ function legacyReduced(source,capacity=CAPACITY){
 function createRepeaterPacker() {
     if (typeof SOURCE64 === 'undefined') return null;
 const SOURCE=b64(SOURCE64),ACCESS=b64(ACCESS64),FULL_COMPACT=b64(COMPACT64);
-const DATA=Array.from({length:bv(SOURCE).getUint16(6,true)},(_,i)=>{const r=SOURCE.subarray(16+i*27,16+(i+1)*27),kind=Object.keys(MODES).find(k=>MODES[k]===(r[19]&11));return {i,lat:s24(r,0)/10000,lon:s24(r,3)/10000,country:COUNTRY[i]==='C'?'ca':'us',[kind]:true};});
+const DATA=Array.from({length:bv(SOURCE).getUint16(6,true)},(_,i)=>{const r=SOURCE.subarray(16+i*27,16+(i+1)*27),kind=Object.keys(MODES).find(k=>MODES[k]===(r[19]&11));return {i,lat:s24(r,0)/10000,lon:s24(r,3)/10000,country:COUNTRY[i]==='C'?'ca':COUNTRY[i]==='U'?'us':COUNTRY[i]==='X'?'other':'us',[kind]:true};});
 
     function contains(row, points) {
         let inside = false;
@@ -195,12 +195,16 @@ const DATA=Array.from({length:bv(SOURCE).getUint16(6,true)},(_,i)=>{const r=SOUR
         return inside;
     }
     const select = (area, modes, points) => DATA.filter(row => modes.some(mode => row[mode]) &&
-            (area === 'both' || row.country === area || (area === 'custom' && contains(row, points))));
+            ((area === 'both' && (row.country === 'us' || row.country === 'ca')) || row.country === area || (area === 'custom' && contains(row, points))));
     function prepare(area, modes, points) {
         const rows = select(area, modes, points);
         if (!rows.length) return { count: 0, capacity: CAPACITY };
+        if(rows.length>19114)throw Error("The radio supports up to 19,114 mode records. Select a smaller area or fewer modes.");
         const subset = makeSubset(SOURCE, rows.map(row => row.i), ACCESS);
-        const payload = rows.length === DATA.length ? FULL_COMPACT : encodeCompact(subset.file, subset.access, VOCAB);
+        const candidates=typeof PREPACKED!=="undefined"&&PREPACKED[area]?[b64(PREPACKED[area])]:[];
+        if(rows.length===DATA.length&&FULL_COMPACT.length)candidates.push(FULL_COMPACT);
+        const valid=candidates.find(b=>b.length>=76&&bv(b).getUint16(6,true)===rows.length&&bv(b).getUint32(12,true)===bv(subset.file).getUint32(12,true));
+        const payload = valid || encodeCompact(subset.file, subset.access, VOCAB);
         return { count: rows.length, capacity: CAPACITY, payload, counts: subset.counts, rows };
     }
     // Search the already-loaded snapshot. Decode compact text lazily on first use.
@@ -250,3 +254,4 @@ const DATA=Array.from({length:bv(SOURCE).getUint16(6,true)},(_,i)=>{const r=SOUR
     prepare.date = /^NRD1[0-9]{8}$/.test(stamp) ? stamp.slice(4,8)+'-'+stamp.slice(8,10)+'-'+stamp.slice(10,12) : null;
     return prepare;
 }
+

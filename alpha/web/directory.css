@@ -1,0 +1,30 @@
+/* SPDX-License-Identifier: MIT */
+.directory .dir-panel{border:1px solid #71809666;border-radius:12px;padding:clamp(16px,3vw,28px);margin:24px 0}
+.directory .dir-actions,.directory .dir-center{display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin:12px 0}
+.directory .dir-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:14px;margin:20px 0}
+.directory label{display:grid;gap:6px;font-weight:600}
+.directory input,.directory select{min-width:0;width:100%;box-sizing:border-box;padding:10px;border:1px solid #71809699;border-radius:6px;background:transparent;color:inherit;font:inherit}
+.directory select option{background:#fff;color:#17212c}
+.directory .dir-center input{flex:1;min-width:160px;width:auto}
+.directory .dir-center select{width:auto}
+.directory button{cursor:pointer}
+.directory button:disabled{cursor:wait;opacity:.7}
+.directory .dir-note{font-size:.85rem;opacity:.8;margin:12px 0 0}
+.directory .dir-results{display:grid;gap:12px;margin:16px 0}
+.directory .dir-result{border:1px solid #71809666;border-radius:10px;padding:16px;overflow-wrap:anywhere}
+.directory .dir-result h3{margin:0 0 6px;font-size:1.2rem}
+.directory .dir-result p{margin:6px 0;white-space:pre-wrap}
+.directory .dir-result .dir-meta{display:flex;flex-wrap:wrap;gap:8px 24px}
+.directory .dir-result a{display:inline-block;margin-top:10px}
+.directory #centers{display:grid;gap:6px}
+.directory #centers button{text-align:left}
+.directory [hidden]{display:none!important}
+
+.directory .dir-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:20px 0 8px}
+.directory .dir-tabs a{border:1px solid #71809699;padding:9px 15px;border-radius:7px;text-decoration:none;font-weight:600}
+.directory .dir-tabs a[aria-current="page"]{border-color:var(--accent,#db941c);background:#db941c22}
+.directory .dir-mode-field{border:1px solid #71809666;border-radius:8px;padding:12px;margin:12px 0}
+.directory .dir-mode-options{display:flex;flex-wrap:wrap;gap:8px}
+.directory .dir-mode-options label{display:flex;align-items:center;gap:7px;padding:7px 10px;border:1px solid #71809666;border-radius:6px;cursor:pointer;font-weight:500}
+.directory .dir-mode-options label:has(input:checked){border-color:var(--accent,#db941c);background:#db941c22}
+.directory .dir-mode-options input{width:auto;accent-color:var(--accent,#db941c)}
